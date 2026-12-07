@@ -494,9 +494,25 @@ def doPuncher(input_dem, plib_metadata, slope_pct, depth_threshold, area_thresho
         drains_slurrystore = arcpy.Select_analysis(merged_dfs, opj(inm, 'drains_slurrystore'), slurrystore_where)
         df.copyfc(verbose, drains_slurrystore, sgdb)
 
-        drains_merged = arcpy.Merge_management([drains_lagoons, drains_slurrystore], drains_fc)
-        dontDrainList = [row[0] for row in arcpy.da.SearchCursor(drains_merged, [frFld])]
-        # ptr = arcpy.PolygonToRaster_management(dontDrain, frFld, opj(inm, 'dontDrainRaster'), 'MAXIMUM', '', ProcSize)
+        f_streams_fc = opj(sgdb.replace('Cut', "LAS"), "f_streams_gt_100ac_2m_" + huc12)
+        if arcpy.Exists(f_streams_fc):
+            # keep depressions that are in stream flowpaths from becoming drains, i.e. don't drain depressions that are in likely stream locations
+            # was finding problems in HUC07081050306 where retention ponds would become drains because they were in a depression that was in a stream flowpath, but the pond was not draining to the stream
+            log.info(f"f_streams_fc exists: {f_streams_fc}")
+            log.info("using f_streams_fc to revise drain locations (i.e. depressions (like lagoons) that might not drain to streams)")
+            drains_merged_test = arcpy.Merge_management([drains_lagoons, drains_slurrystore], opj(sgdb, 'drains_merged_test'))
+            drains_merged_test_layer = arcpy.MakeFeatureLayer_management(drains_merged_test, 'drains_merged_test_lyr')
+            drains_near_f_streams = arcpy.SelectLayerByLocation_management(drains_merged_test_layer, 'INTERSECT', f_streams_fc, '', 'NEW_SELECTION')
+            arcpy.SelectLayerByAttribute_management(drains_merged_test_layer, 'SWITCH_SELECTION')
+            dontDrainList = [row[0] for row in arcpy.da.SearchCursor(drains_merged_test, [frFld])]
+            # ptr = arcpy.PolygonToRaster_management(dontDrain, frFld, opj(inm, 'dontDrainRaster'), 'MAXIMUM', '', ProcSize)
+            # pass
+        else:
+            log.info(f"f_streams_fc does not exist: {f_streams_fc}")
+            log.info("cannot revise drain locations using likely stream location (i.e. depressions (like lagoons) that might not drain to streams)")
+            drains_merged = arcpy.Merge_management([drains_lagoons, drains_slurrystore], drains_fc)
+            dontDrainList = [row[0] for row in arcpy.da.SearchCursor(drains_merged, [frFld])]
+            # ptr = arcpy.PolygonToRaster_management(dontDrain, frFld, opj(inm, 'dontDrainRaster'), 'MAXIMUM', '', ProcSize)
 
         ##--------------------------------------------------------
         ## Create the punchedDEM (drains to all sinks greater than min depth or min area)

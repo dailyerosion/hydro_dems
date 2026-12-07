@@ -515,6 +515,8 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
         water5K = arcpy.Clip_analysis(input_water, Clip5K, opj(gdb, 'water5K'))
         if arcpy.Exists(breaks_lakes):
             breaks = arcpy.Clip_analysis(breaks_lakes, Clip, opj(gdb, 'breaks_lakes'))
+        if arcpy.Exists(breaks_lakes):
+            breaks = arcpy.Clip_analysis(breaks_lakes, Clip, opj(gdb, 'breaks_lakes'))
         else:
             breaks = None
 
@@ -522,6 +524,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
         ndFixedList = []
     ## Define continuous areas where no ground returns were received
+        # if breaks_rivers exist, code those to return count 9999
         # if breaks_rivers exist, code those to return count 9999
         breaks_list_fc = []
         count_field = 'COUNT_CODE'
@@ -623,6 +626,9 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
     
                 ndCleanNotConnectedPre = ndCleanRegions
                 flatterRiverDEM = pitFilledDEM
+    
+                ndCleanNotConnectedPre = ndCleanRegions
+                flatterRiverDEM = pitFilledDEM
 
                 # test the OSM water polygons to see if they contained water and need to be flattened
                 water_only_polys_draft = arcpy.analysis.Select(water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
@@ -637,8 +643,10 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
                 # eliminate duplicate OSM_ids
                 if df.testForZero(osm_water_only_polys):
+                if df.testForZero(osm_water_only_polys):
                     water_to_flatten_list = []
                     
+                    water_only_shrink = arcpy.analysis.Buffer(osm_water_only_polys, buffer_distance_or_field = '-200 METERS')
                     water_only_shrink = arcpy.analysis.Buffer(osm_water_only_polys, buffer_distance_or_field = '-200 METERS')
                     # test to see if there are big water areas from OSM, use these
                     if df.testForZero(water_only_shrink):
