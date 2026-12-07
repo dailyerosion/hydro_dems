@@ -395,9 +395,9 @@ def setupLoggingNewYmdCheck(node, scriptName, parentLogName, huc12 = '0000000000
     return log, nowYmd, logName, startTime
 
 
-def doFlattener(fillTif, cntTif, cnt1rTif, surfaceElevFile, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breakpolys, breaklines, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages):
+def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages):
     try:
-        arguments = [fillTif, cntTif, cnt1rTif, surfaceElevFile, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breakpolys, breaklines, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup]
+        arguments = [fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup]
 
         for a in arguments:
             if a == arguments[0]:
@@ -479,6 +479,9 @@ def doFlattener(fillTif, cntTif, cnt1rTif, surfaceElevFile, int1rMaxFile, buf_bn
 
         arcpy.env.cellSize = fillTif#proc_size
         proc_size = Raster(fillTif).meanCellHeight#arcpy.env.cellSize
+        if proc_size < 1:
+            log.warning('proc_size is not 1, this is unexpected')
+            log.warning('proc_size of 1 is suggested to better filter small voids in returns')            
 
         gdb = sgdb + "\\"
         cp = voidProc + "\\"
@@ -510,43 +513,36 @@ def doFlattener(fillTif, cntTif, cnt1rTif, surfaceElevFile, int1rMaxFile, buf_bn
         # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
         water = arcpy.Clip_analysis(input_water, Clip, opj(gdb, 'water'))
         water5K = arcpy.Clip_analysis(input_water, Clip5K, opj(gdb, 'water5K'))
-        if arcpy.Exists(breakpolys):
-            breaks = arcpy.Clip_analysis(breakpolys, Clip, opj(gdb, 'break_polys'))
+        if arcpy.Exists(breaks_lakes):
+            breaks = arcpy.Clip_analysis(breaks_lakes, Clip, opj(gdb, 'breaks_lakes'))
         else:
             breaks = None
 
     ######------------------------------------------------------------------------------
 
-    ## Create a DEM in meters to keep frrom using z-factor which calculates in script directory
-        meterPfDEM = 0.01 * bestestDEM
-
-    ## Calculate curvature to find areas where curvature is positive (channels)
-        crv = Curvature(meterPfDEM, '', opj(cp, "pro_crv"), opj(cp, "pln_crv"))
-        crv.save(opj(cp, "crv"))
-
-        proCrv = Raster(opj(cp, "pro_crv"))
-    ######------------------------------------------------------------------------------
-
         ndFixedList = []
     ## Define continuous areas where no ground returns were received
-        # if breaklines exist, code those to return count 9999
+        # if breaks_rivers exist, code those to return count 9999
         breaks_list_fc = []
         count_field = 'COUNT_CODE'
-        if breaklines is not None:
-            df.tryAddField(breaklines, count_field, 'LONG')
-            arcpy.CalculateField_management(breaklines, count_field, 9999, 'PYTHON3')
-            breaks_rivers = arcpy.PolygonToRaster_conversion(breaklines, count_field, opj(sgdb, 'breaks_rivers'))
-            breaks_list_fc.append(breaklines)#_rivers)
-        if breakpolys is not None:
-            df.tryAddField(breakpolys, count_field, 'LONG')
-            arcpy.CalculateField_management(breakpolys, count_field, 9999, 'PYTHON3')
-            breaks_lakes = arcpy.PolygonToRaster_conversion(breakpolys, count_field, opj(sgdb, 'breaks_lakes'))
-            breaks_list_fc.append(breakpolys)#s_lakes)
+        if breaks_rivers is not None:
+            if int(arcpy.GetCount_management(breaks_rivers)[0]) > 0:
+                df.tryAddField(breaks_rivers, count_field, 'LONG')
+                arcpy.CalculateField_management(breaks_rivers, count_field, 9999, 'PYTHON3')
+                breaks_rivers_raster = arcpy.PolygonToRaster_conversion(breaks_rivers, count_field, opj(sgdb, 'breaks_rivers2'))
+                breaks_list_fc.append(breaks_rivers)#_result))
+                breaks_rivers_thin = Thin(breaks_rivers_raster)
+        if breaks_lakes is not None:
+            if int(arcpy.GetCount_management(breaks_lakes)[0]) > 0:
+                df.tryAddField(breaks_lakes, count_field, 'LONG')
+                arcpy.CalculateField_management(breaks_lakes, count_field, 9999, 'PYTHON3')
+                breaks_lakes_raster = arcpy.PolygonToRaster_conversion(breaks_lakes, count_field, opj(sgdb, 'breaks_lakes2'))
+                breaks_list_fc.append(breaks_lakes)#_result))
         if len(breaks_list_fc) > 1:
             breaks_merged = arcpy.Merge_management(breaks_list_fc, opj(sgdb, 'breaks_merged'))
-            breaks_all_rtp = arcpy.PolygonToRaster_conversion(breaks_merged, count_field, opj(sgdb, 'breaks_merged_raster'))
+            breaks_all_rtp = arcpy.PolygonToRaster_conversion(breaks_merged, count_field, opj(sgdb, 'breaks_merged_raster2'))
         elif len(breaks_list_fc) == 1:
-            breaks_all_rtp = arcpy.PolygonToRaster_conversion(breaks_list_fc[0], count_field, opj(sgdb, 'breaks_merged_raster'))
+            breaks_all_rtp = arcpy.PolygonToRaster_conversion(breaks_list_fc[0], count_field, opj(sgdb, 'breaks_merged_raster2'))
         else:
             breaks_all_rtp = None
         if breaks_all_rtp is not None:
@@ -554,9 +550,9 @@ def doFlattener(fillTif, cntTif, cnt1rTif, surfaceElevFile, int1rMaxFile, buf_bn
             breaks_9999 = Con(breaks_tf, 0, breaks_all_rtp)#9999)
 
     # optional count raster
-        if arcpy.Exists(cntTif) == True:
-            log.debug('found count raster: ' + cntTif)
-            class2CountRaw = Raster(cntTif)
+        if arcpy.Exists(cntBeTif) == True:
+            log.debug('found count raster: ' + cntBeTif)
+            class2CountRaw = Raster(cntBeTif)
             class2Count0WsPreBreaks = ExtractByMask(Con(IsNull(class2CountRaw), 0, class2CountRaw), Clip)
             if breaks_all_rtp is not None:
                 class2Count0Ws = class2Count0WsPreBreaks + breaks_9999
@@ -624,298 +620,26 @@ def doFlattener(fillTif, cntTif, cnt1rTif, surfaceElevFile, int1rMaxFile, buf_bn
                     
                     rDepth, MaxDepth, fillPrevLvl = df.findMaxDepth(pitFilledDEM)
 
-                ## Find ND regions that intersect HUC 12 boundary and move in a couple cells to avoid edge issues
-                    bndBufLine = arcpy.PolygonToLine_management(Clip, inm + 'bnd_buf_line')
-                    # df.copyfc(verbose, bndBufLine, gdb)
-                    bndBufRasterLinePre = Raster(arcpy.PolylineToRaster_conversion(bndBufLine, 'OBJECTID', opj(cp, 'buf_raster'), cellsize = str(proc_size)))
-                    bndBufRasterLine = Expand(bndBufRasterLinePre, 1, bndBufRasterLinePre.maximum)
+    
+                ndCleanNotConnectedPre = ndCleanRegions
+                flatterRiverDEM = pitFilledDEM
 
-                ## see how thick the no data is and use maximum of 1 cell or nodata thickness to expand 
-                    ndThickness = ZonalGeometry(ndRegions, 'VALUE', 'THICKNESS')
-                    bndBufNdThick = Con(bndBufRasterLine, ndThickness)
-                    if bndBufNdThick.maximum is not None and bndBufNdThick.maximum >= 2:
-                        numCells = int(bndBufNdThick.maximum / 2)
-                    else:
-                        numCells = 1
-                    bndBufRasterLine3 = Expand(bndBufRasterLinePre, numCells, bndBufRasterLinePre.maximum)
-                    
-                    addInBnd = Con(pitFilledDEM, IsNull(bndBufRasterLine) + IsNull(bndBufRasterLine3))
-                    nearBndNd = Con(addInBnd == 1, ndRegions)#goodCrvNdRegions)#ndRegions)
+                # test the OSM water polygons to see if they contained water and need to be flattened
+                water_only_polys_draft = arcpy.analysis.Select(water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
+                df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
+                arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
+                water_only_desc = arcpy.da.Describe(water_only_polys_draft)
+                arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
 
-                ## Check to see if there are any potential rivers to enforce (from void analysis)
-                    ptlRiversOnBnd = ZonalStatistics(ndCleanRegions, 'value', nearBndNd, 'MAXIMUM')
+                ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
+                arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
+                osm_water_only_polys = arcpy.Select_analysis('water_only_no_lakes', 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
 
-                    log.debug('At ptlRiversOnBnd')
-                    if ptlRiversOnBnd.maximum is not None:# > 0.0:
-                        if ptlRiversOnBnd.maximum > 0.0:
-
-                            # if True:
-                            try:
-                            ## Only enforce the 'big' rivers (more than 2 acres (8400 m2))
-                                bigRivers = Con(ptlRiversOnBnd, ndCleanRegions, '', 'COUNT > ' + str(int(8400/(ndCleanRegions.meanCellHeight*ndCleanRegions.meanCellWidth))))#1000')
-
-                                if bigRivers.maximum is not None:
-                                    if bigRivers.maximum > 0.0:
-
-                                        bigRiversArea = ZonalGeometry(bigRivers, 'Value', 'AREA')
-                                        bigRiver = Con(bigRiversArea == bigRiversArea.maximum, bigRivers)
-
-                                        # bring in cells that border the edge of the NoData river
-                                        pf_fs5_min_el = FocalStatistics(bestestDEM, NbrRectangle(5,5), 'MINIMUM')
-                                        ## Smooth the original DEM in areas of no data to create a focal minimum DEM
-                                        bigRiverDEM = Con(bigRiver, pf_fs5_min_el)#bestestDEM)
-
-                                        ndThRivers = Con(bigRiver, ndThickness)
-                        
-                                        ndSearchNbr = NbrCircle(min([10*proc_size, int(ndThRivers.maximum)]), 'CELL')
-                                        
-                                        fsNdWidthMin = FocalStatistics(bigRiverDEM, ndSearchNbr, 'MINIMUM')#"RECTANGLE " + ndThickCrit + " "  + ndThickCrit + " CELL", "MINIMUM")
-                                        fs5_nd_maj = FocalStatistics(fsNdWidthMin, NbrCircle(5), 'MAJORITY')
-                                        bc_fs5_nd_maj = BoundaryClean(fs5_nd_maj, 'DESCEND')
-                                        
-                                        ## Find the lowest edge (so we can force water flow to it)
-                                        ndEndBuffers = RegionGroup(Con(nearBndNd, bigRiver), 'EIGHT')
-                                        ndEndBuffersMin = ZonalStatistics(ndEndBuffers, 'value', bc_fs5_nd_maj, 'MINIMUM')#fs15CircleMin, 'MINIMUM')
-                                        lowestBndBuf = Con(ndEndBuffersMin == ndEndBuffersMin.minimum, ndEndBuffers)
-                                        
-                                        ## Find the other end buffers
-                                        otherNdEndBuffers = Con(IsNull(lowestBndBuf) == 1, ndEndBuffers)
-
-                                        # make the big river main stem and branches flow (but not cleaned)
-                                        big_river_nd_dem = Con(IsNull(bigRiver), pitFilledDEM, bc_fs5_nd_maj)
-                                        big_river_nd_fd = FlowDirection(big_river_nd_dem)
-                                        big_river_nd_basins = Basin(big_river_nd_fd)
-                                        big_river_nd_flow = fence_and_flow_region(bigRiver, big_river_nd_basins, big_river_nd_dem)
-                                        big_river_nd_flow_fd = FlowDirection(big_river_nd_flow)
-                                        # big_river_nd_flow_fa = FlowAccumulation(big_river_nd_flow_fd)
-
-                                        # run a downstream trace to separate mainstem and branches
-                                        cp_other_nd_down = CostPath(otherNdEndBuffers, big_river_nd_flow, big_river_nd_flow_fd)
-                                        distToMainStem = CostDistance(cp_other_nd_down, Con(bigRiver, 1))
-
-                                        ## Define the main stem of the big river
-                                        distance_threshold = (ndThRivers.mean + ndThRivers.maximum) / 2 * 2
-                                        mainStem = Con(distToMainStem < distance_threshold, bigRiver)
-                                        if mainStem.maximum is not None:#False
-                                            mainStemPoly = arcpy.RasterToPolygon_conversion(mainStem, gdb + mspName)
-
-                                            # now make the main stem flow
-                                            main_stem_nd_dem = Con(IsNull(mainStem), pitFilledDEM, bc_fs5_nd_maj)
-                                            just_main_stem_nd_dem = Con(mainStem, bc_fs5_nd_maj)
-                                            main_stem_nd_fd = FlowDirection(main_stem_nd_dem)
-                                            main_stem_nd_basins = Basin(main_stem_nd_fd)
-                                            main_stem_nd_flow = fence_and_flow_region(mainStem, main_stem_nd_basins, main_stem_nd_dem)
-                                            main_stem_nd_flow_fd = FlowDirection(main_stem_nd_flow)
-                                            # main_stem_nd_basins_rtp = arcpy.conversion.RasterToPolygon(main_stem_nd_basins, opj(sgdb, 'main_stem_nd_basins'), 'NO_SIMPLIFY')
-
-                                            basin0Deepest = ZonalStatistics(main_stem_nd_basins, 'VALUE', main_stem_nd_dem, 'MINIMUM')
-                                            basin0DeepestCell = Con(basin0Deepest == main_stem_nd_dem, main_stem_nd_dem)
-
-                                            all_other_nd_end_basins = Con(otherNdEndBuffers, main_stem_nd_basins)
-                                            all_other_nd_area = ZonalGeometry(all_other_nd_end_basins, 'Value', 'AREA')
-                                            max_basin_area_each_other_nd_end = ZonalStatistics(otherNdEndBuffers, 'VALUE', all_other_nd_area, 'MAXIMUM')
-                                            biggest_basin_in_each_end = Con(all_other_nd_area == max_basin_area_each_other_nd_end, main_stem_nd_basins)
-                                            recover_full_biggest = df.fullZoneByZs(biggest_basin_in_each_end, main_stem_nd_basins)
-                                            deepest_in_full_biggest = Con(recover_full_biggest, basin0DeepestCell)
-
-                                            fl_down = FlowLength(main_stem_nd_flow_fd)
-                                            fl_down_in_deepest = Con(deepest_in_full_biggest, fl_down)
-                                            basin_max_fld = ZonalStatistics(recover_full_biggest, 'VALUE', fl_down_in_deepest, 'MAXIMUM')
-                                            eq_max_fld = Con(basin_max_fld == fl_down_in_deepest, 1)
-
-                                            cp_deepest_max_down = CostPath(eq_max_fld, main_stem_nd_flow, main_stem_nd_flow_fd)
-
-                                            # add nibble here to only use elevations on the cost path???
-                                            # use nibble to replace mainstem elevation values with nearest value from cost path
-                                            # but this still leaves a few dead ends we'll fix in a bit
-                                            cp_deepest_nd_el = Con(cp_deepest_max_down, bc_fs5_nd_maj)
-                                            nibble_nd = Nibble(bc_fs5_nd_maj, cp_deepest_nd_el)
-
-                                            # now go back and fix some potential errors in the above DEM
-                                            # the fixedDEM_flatter rivers sometimes dead end in a low spot since the ND focal stats fixing process
-                                            # can create separate 'branches' of lower 'fixed' elevations and if the flow direction algorithm decides to choose the wrong one it gets stuck there
-                                            # just_main_stem_nd_dem_regions = RegionGroup(just_main_stem_nd_dem, 'EIGHT')
-                                            # just_main_stem_nibble_nd_dem = Con(mainStem, nibble_nd)
-                                            # just_main_stem_nibble_nd_dem_regions = RegionGroup(just_main_stem_nibble_nd_dem, 'EIGHT')
-                                            # bc_fs5_nd_maj_regions = RegionGroup(bc_fs5_nd_maj, 'EIGHT')
-                                            
-                                            # just_main_stem_nd_el_regions_on_cp = Con(cp_deepest_max_down, just_main_stem_nibble_nd_dem_regions)#double_down
-                                            # cp_just_main_region_in_bc_region = ZonalStatistics(bc_fs5_nd_maj_regions, 'Value', just_main_stem_nd_el_regions_on_cp, 'MAJORITY')
-                                            # full_ms_el_regions_not_eq_just_main_stem_regions = NotEqual(cp_just_main_region_in_bc_region, just_main_stem_nibble_nd_dem_regions)
-                                            # flowing_el_in_not_eq_regions = Con(full_ms_el_regions_not_eq_just_main_stem_regions, main_stem_nd_flow)
-                                            # fixed_main_stem_dem = Con(IsNull(flowing_el_in_not_eq_regions), main_stem_nd_dem, flowing_el_in_not_eq_regions)
-                                            fixed_main_stem_dem = Con(IsNull(mainStem), main_stem_nd_dem, nibble_nd)
-                                            # fixed_main_stem_dem2 = Con(IsNull(flowing_el_in_not_eq_regions), main_stem_nd_dem, nibble_nd)
-                                            fixed_main_stem_fd = FlowDirection(fixed_main_stem_dem)
-                                            fixed_main_stem_basins = Basin(fixed_main_stem_fd)
-                                            
-
-                                            fixed_main_stem_flow = fence_and_flow_region(mainStem, fixed_main_stem_basins, fixed_main_stem_dem)
-                                            fixed_main_stem_flow_fd = FlowDirection(fixed_main_stem_flow)
-                                            # fixed_main_stem_flow_fa = FlowAccumulation(fixed_main_stem_flow_fd)
-
-
-                                            # clean out the main stem
-                                            filtered_down = startByFlowLengthDown(cp_deepest_max_down, fixed_main_stem_flow_fd, recover_full_biggest)
-                                            filtered_up = startByFlowLengthUp(cp_deepest_max_down, fixed_main_stem_flow_fd, recover_full_biggest)
-                                            # filtered_down = vf.startByFlowLengthDown(cp_deepest_max_down, fixed_main_stem_flow_fd, recover_full_biggest)
-                                            # filtered_up = vf.startByFlowLengthUp(cp_deepest_max_down, fixed_main_stem_flow_fd, recover_full_biggest)
-                                            double_filtered = Con(filtered_down, filtered_up)
-                                            double_filtered_regions = RegionGroup(double_filtered, 'EIGHT')
-                                            max_dbl_filter_regions = ZonalStatistics(double_filtered, 'VALUE', double_filtered_regions, 'MAXIMUM')
-                                            eq_max_dbl_filter = Con(double_filtered_regions == max_dbl_filter_regions, double_filtered_regions)
-                                            cp_max_down = CostPath(eq_max_dbl_filter, fixed_main_stem_flow, fixed_main_stem_flow_fd)
-
-
-                                            sl_cp_for_main_stem = startingBasinsByStreamLink(eq_max_dbl_filter, fixed_main_stem_flow, fixed_main_stem_flow_fd, fixed_main_stem_basins, fixed_main_stem_dem)
-
-                                            # can't use flowing main stem DEM above becuase it was made to flow and wipes out many low spots that need cleaning
-                                            invertTargetDEM = df.createInvertDEM(fixed_main_stem_dem)
-                                            step_ndRcls_flatter, step_expFix_flatter, step_ndPlus_flatter = df.setupInversionZones(cp_max_down)#cp_double_down)
-                                            fence_el_flatter = df.getFenceEl(invertTargetDEM)
-                                            # this DEM only is fixed on the cost path
-                                            fixedDEM_flatter = fixByInversionByStartingPath(step_ndPlus_flatter, fence_el_flatter, invertTargetDEM, double_filtered, step_ndRcls_flatter, fixed_main_stem_dem, sl_cp_for_main_stem, log)
-                                            # fixedDEM_flatter = vf.fixByInversionByStartingPath(step_ndPlus_flatter, fence_el_flatter, invertTargetDEM, double_filtered, step_ndRcls_flatter, fixed_main_stem_dem, sl_cp_for_main_stem, log)
-                                            fixedDEM_flatter_fd = FlowDirection(fixedDEM_flatter)
-                                            # fixedDEM_flatter_fa = FlowAccumulation(fixedDEM_flatter_fd)
-                                            # use nibble to replace mainstem elevation values with nearest value from cost path
-                                            sl_cp_for_main_stem_dem = Con(sl_cp_for_main_stem, fixedDEM_flatter)
-                                            nibble_main = Nibble(fixedDEM_flatter, sl_cp_for_main_stem_dem)
-                                            isn_big_river = IsNull(bigRiver)
-                                            flatter_mainstem = Con(isn_big_river, pitFilledDEM, nibble_main)
-
-                                            # the above DEM can still go into some dead end low spots/disconnections due to the masking
-                                            fill_fixedDEM_flatter = Fill(fixedDEM_flatter)
-                                            flowing_mainstem = Con(IsNull(fixed_main_stem_flow), pitFilledDEM, fill_fixedDEM_flatter)
-                                            # fill_fd = FlowDirection(flowing_mainstem)
-                                            # fill_fa = FlowAccumulation(fill_fd)
-
-                                            ## Find the branches of the big river, don't clean them yet
-                                            distant_branches = Con(distToMainStem >= distance_threshold, bigRiver)
-                                            rg_distant_branches = RegionGroup(distant_branches, 'EIGHT')
-                                            big_distant_branches_pre = Con(rg_distant_branches, rg_distant_branches, '', 'COUNT >= 5')
-
-                                            fstNdSum = FocalStatistics(ndTF, rect3x3Nbr, 'SUM')
-                                            nd2WorkTF = Con(pitFilledDEM, Con(fstNdSum > 1, ndTF, 0))#class2Count0Ws == 0, 1, 0)
-                                            ndExpand = Expand(Con(nd2WorkTF, 1), 1, 1)#nd2WorkTF, 1, 1)
-                                            ndRegionsExp = RegionGroup(ndExpand, 'EIGHT')
-
-                                            branches_starter = Con(big_distant_branches_pre, ndRegionsExp)
-                                            full_starter = df.fullZoneByZs(branches_starter, ndRegionsExp)
-                                            mainStemExpand = Expand(mainStem, 1, mainStem.maximum)
-                                            full_starter_not_main = Con(IsNull(mainStemExpand), full_starter)
-                                            rg_full_starter = RegionGroup(full_starter_not_main, 'EIGHT')
-                                            full_starter_with_distant = ZonalStatistics(rg_full_starter, 'Value', big_distant_branches_pre, 'MAXIMUM')
-                                            distToMainStem2 = CostDistance(cp_other_nd_down, Con(full_starter, 1))
-
-                                            ndRegions_branches_partials = Con(full_starter_with_distant, ndRegions)
-                                            expand_branches_partials = Expand(Con(ndRegions_branches_partials, 1), 1, 1)#rg_branches_partials.maximum)
-                                            expand_branches = RegionGroup(expand_branches_partials, 'EIGHT')
-
-                                            fs_dist = FocalStatistics(distToMainStem2, statistics_type = 'MEAN')
-                                            expand_deepest_dist = Con(expand_branches, Con(basin0DeepestCell, fs_dist))
-
-                                            expand_branches_max_dist = ZonalStatistics(expand_branches, 'Value', expand_deepest_dist, 'MAXIMUM')
-                                            eq_branches_max_dist = Con(expand_branches_max_dist == expand_deepest_dist, basin0DeepestCell)
-
-                                            path_dem = Con(CellStatistics([expand_branches, mainStem]), flowing_mainstem)#pitFilledDEM)
-
-                                            branches_thickness = ZonalGeometry(big_distant_branches_pre, 'Value', 'THICKNESS')
-                                            branch_fs_dist = int(((branches_thickness.mean / pitFilledDEM.meanCellHeight) * 2 - 1)//2*2+1)
-                                            fs_min_el_expand_area = FocalStatistics(path_dem, NbrRectangle(branch_fs_dist, branch_fs_dist), 'MINIMUM')
-                                            # trim the focal statistics area to the no data plus a couple cells to constrain resulting cost paths
-                                            trim_area = CellStatistics([mainStem, expand_branches])
-                                            fs_min_el_expand_trim = Con(trim_area, fs_min_el_expand_area)
-                                            dif_from_fs_min_trim = flowing_mainstem - fs_min_el_expand_trim
-                                            difPlus1_branches = dif_from_fs_min_trim + 1
-
-                                            cost_dist_from_deepest_neg = CostDistance(lowestBndBuf, difPlus1_branches, out_backlink_raster = opj(sgdb, 'back_lnk'))
-                                            cost_dist_from_deepest = Con(cost_dist_from_deepest_neg < 1, 1, cost_dist_from_deepest_neg)
-                                            cp_favor_deeper = CostPath(eq_branches_max_dist, cost_dist_from_deepest, opj(sgdb, 'back_lnk'))
-
-                                            cp_favor_deeper_all = cp_favor_deeper
-
-                                            cp_to_zonal = Con(eq_branches_max_dist, cp_favor_deeper_all)
-                                            if cp_to_zonal.minimum > 2:
-                                                cp_to_recode = df.fullZoneByZs(cp_to_zonal, cp_favor_deeper_all)
-                                                cp_minimum = ZonalStatistics(cp_to_recode, 'Value', eq_branches_max_dist, 'MINIMUM')
-                                            else:
-                                                log.warning('UHOH - branches not unique, elevation recoding will not go well!')
-
-                                            desired_cp = Con(eq_branches_max_dist, cp_favor_deeper_all)
-                                            full_desired_cp = df.fullZoneByZs(desired_cp, cp_favor_deeper_all)
-                                            full_desired_cp_el = ZonalStatistics(full_desired_cp, 'Value', eq_branches_max_dist, 'MINIMUM')
-
-                                            invertTargetDEM_branches = df.createInvertDEM(flowing_mainstem)#RiverDEM)#filled_fence_no_hole)#
-                                            step_ndRcls_branches, step_expFix_branches, step_ndPlus_branches = df.setupInversionZones(full_desired_cp)#cp_favor_deeper_all)#cp_hole)
-                                            fence_el_branches = df.getFenceEl(invertTargetDEM_branches)
-
-                                            fixedDEM_branches = fixByInversionByStartingPath(step_ndPlus_branches, fence_el_branches, invertTargetDEM_branches, eq_branches_max_dist, step_ndRcls_branches, flowing_mainstem, full_desired_cp_el, log)
-                                            # fixedDEM_branches = vf.fixByInversionByStartingPath(step_ndPlus_branches, fence_el_branches, invertTargetDEM_branches, eq_branches_max_dist, step_ndRcls_branches, flowing_mainstem, full_desired_cp_el, log)
-                                            branch_new_el = Con(full_desired_cp_el, fixedDEM_branches)
-                                            flatter_just_mainstem = Con(isn_big_river == 0, flowing_mainstem)
-
-                                            flowing_mainstem_with_branches = Con(IsNull(branch_new_el), flatter_just_mainstem, branch_new_el)
-                                            flowing_mainstem_with_branches_fs =FocalStatistics(flowing_mainstem_with_branches, NbrRectangle(5,5), 'MAXIMUM')
-                                            flatter_branches_max_1k = flowing_mainstem_with_branches_fs + 1000
-                                            flatter_branches_fenced = Con(IsNull(flowing_mainstem_with_branches), flatter_branches_max_1k, flowing_mainstem_with_branches)
-                                            flatter_just_mainstem_with_hole = Con(flatter_branches_fenced != flatter_branches_fenced.minimum, flatter_branches_fenced)
-                                            filled_flatter = Fill(flatter_just_mainstem_with_hole)
-
-                                            fixedDEM_branches_and_main = Con(IsNull(flowing_mainstem_with_branches), pitFilledDEM, filled_flatter)
-                                            flatter_branches_fd = FlowDirection(fixedDEM_branches_and_main)
-                                            flatter_branches_basins = Basin(flatter_branches_fd)
-
-                                            flatter_fence_and_flow = fence_and_flow_region(flowing_mainstem_with_branches, flatter_branches_basins, fixedDEM_branches)
-                                            flatterRiverDEM = Con(IsNull(flatter_fence_and_flow), fixedDEM_branches, flatter_fence_and_flow)
-                                            fixedDEM_branches_flowing_fd = FlowDirection(flatterRiverDEM)
-                                            fixedDEM_branches_flowing_basins = Basin(fixedDEM_branches_flowing_fd)
-
-                                            flatter_branches_basins_rtp = arcpy.conversion.RasterToPolygon(fixedDEM_branches_flowing_basins, opj(sgdb, 'flatter_branches_basins'), 'NO_SIMPLIFY')
-
-                                    else:
-                                        log.debug('no big rivers to clean - NoData must be big enough and on borders')
-
-                                else:
-                                    log.debug('no big rivers at all - NoData must be big enough and on borders')
-
-                            except:
-                                # Get the traceback object
-                                tb = sys.exc_info()[2]
-                                tbinfo = traceback.format_tb(tb)[0]
-
-                                # Concatenate information together concerning the error into a message string
-                                pymsg = "PYTHON ERRORS:\nTraceback info:\n" + tbinfo + "\nError Info:\n" + str(sys.exc_info()[1])
-                                # Return python error messages for use in script tool or Python Window
-                                arcpy.AddError(pymsg)
-                                # Print Python error messages for use in Python / Python Window
-                                print(pymsg + "\n")
-
-                                if arcpy.GetMessages(2) not in pymsg:
-                                    msgs = "ArcPy ERRORS:\n" + arcpy.GetMessages(2) + "\n"
-                                    arcpy.AddError(msgs)
-                                    print(msgs)
-
-                if arcpy.Exists(gdb + mspName) and 'flatterRiverDEM' in locals():
-                    ndCleanNotConnectedPre = Con(IsNull(mainStem), ndCleanRegions)
-                
-                    # flatterRiverDEM is not always created, e.g. failure after creation due to empty zones in 102702040206
-                else:
-                    log.warning('No rivers found, ndCleanNotConnected not successfully created, pfDEM becoming flatterRiverDEM for further No Data processing')
-                    ndCleanNotConnectedPre = ndCleanRegions
-                    flatterRiverDEM = pitFilledDEM
-
-            ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
-
-                # test the OSM water polygons to see if they contained water
-                water_only_polys = arcpy.analysis.Select(water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
-                water_only_desc = arcpy.da.Describe(water_only_polys)
-                arcpy.management.DeleteIdentical(water_only_polys, "Shape")
                 # eliminate duplicate OSM_ids
-                if df.testForZero(water_only_polys):
+                if df.testForZero(osm_water_only_polys):
                     water_to_flatten_list = []
                     
-                    water_only_shrink = arcpy.analysis.Buffer(water_only_polys, buffer_distance_or_field = '-200 METERS')
+                    water_only_shrink = arcpy.analysis.Buffer(osm_water_only_polys, buffer_distance_or_field = '-200 METERS')
                     # test to see if there are big water areas from OSM, use these
                     if df.testForZero(water_only_shrink):
                         f = []
@@ -1013,7 +737,7 @@ def doFlattener(fillTif, cntTif, cnt1rTif, surfaceElevFile, int1rMaxFile, buf_bn
     ####                    pondsShrinkRg = RegionGroup(pondsShrink, 'EIGHT')
                         # log.debug('pondsShrinkRg here! at ' + time.asctime())
 
-                hag = surfaceElevFile - pitFilledDEM
+                hag = firstReturnMaxFile - pitFilledDEM
                 # ndCleanNotConnected = CellStatistics([ndCleanNotConnectedPre, water_to_flatten], 'MAXIMUM')
                 if len(water_to_flatten_list) > 0:
                     water_to_flatten_rg = CellStatistics(water_to_flatten_list, 'MAXIMUM')
@@ -1084,182 +808,263 @@ def doFlattener(fillTif, cntTif, cnt1rTif, surfaceElevFile, int1rMaxFile, buf_bn
                     moreNdRegions2Fix = ndRegions#goodCrvNdRegions
                 df.create_needed_dirs_and_gdbs(mediumNoDataAreas, log)
                 moreNdRegions2Fix.save(mediumNoDataAreas)
-    ##
+
+    ##    ####----------------------------------------------------------------------------
+                # flatten rivers and streams above the main stem to allow flow to the main stem
+
+                # do comparison
+                tElevRaster = Raster(bestestDEM)
+                arMinFileRaster = Raster(allReturnMinFile)
+                minmax_ar_comparison = tElevRaster - arMinFileRaster
+                # is this a 'major' area of corrections?
+                isnull_comp = IsNull(minmax_ar_comparison)
+                thresholded_comp = (minmax_ar_comparison < 500) & (minmax_ar_comparison > 20)
+                fs_comp_sum = FocalStatistics(thresholded_comp, NbrRectangle(5,5, 'CELL'), 'SUM')
+                fs_comp_sum_fixed = Con(isnull_comp, 0, fs_comp_sum)
+                fs_filter_threshold = 2
+                fs_comp_sum_fixed_gt_threshold = fs_comp_sum_fixed > fs_filter_threshold
+                # found major corrections, now what are the exact corrections (filter to fs 'mask', get only lower)
+                all_differences_in_filter = Con(fs_comp_sum_fixed_gt_threshold, minmax_ar_comparison)
+                only_decreases = all_differences_in_filter > 0
+                only_decreases_extract = ExtractByAttributes(all_differences_in_filter, 'VALUE > 0')
+##                only_decreases_no_nulls = IsNull(only_decreases_extract)
+                decreases_as_0_no_nulls = IsNull(only_decreases_extract)
+##                only_lower_spots2 = Con(only_decreases_no_nulls, tElevRaster, arMinFileRaster)
+                only_lower_spots2 = Con(decreases_as_0_no_nulls, tElevRaster, arMinFileRaster)
+                only_lower_spots2.save(opj(sgdb, 'alt_no_low_spots'))
+
+
+                # 2 meter stuff - 2 meter because that's twice the recommended resolution of USGS QL2 lidar, this helps reduce NoData holes due to flight track variations
+                checkout_path = 'E:\\DEP_Checkout'
+                cylo_dep_path = 'M:\\DEP'
+
+                if os.path.isdir(cylo_dep_path):
+                    log.info('cylo_dep_path exists, using it')
+                    firstReturnMaxFile=firstReturnMaxFile.replace(checkout_path, cylo_dep_path)
+                    bareEarthMinFile=bareEarthMinFile.replace(checkout_path, cylo_dep_path)
+
+                if proc_size < 2:
+                    firstReturnMaxFile_2x = firstReturnMaxFile.replace('1m', '2m')#'M:\\DEP\\LiDAR_Current\\surf_el_Lib\\07080105\\fr_max_2m_070801050202.tif'
+                    if not arcpy.Exists(firstReturnMaxFile_2x):
+                        firstReturnMaxFile_2x_result = arcpy.Resample_management(firstReturnMaxFile, firstReturnMaxFile_2x, '2', 'BILINEAR')
+                    bareEarthMinFile_2x = bareEarthMinFile.replace('1m', '2m')#'M:\\DEP\\LiDAR_Current\\surf_el_Lib\\07080105\\be_min_2m_070801050202.tif'
+                    if not arcpy.Exists(bareEarthMinFile_2x):
+                        bareEarthMinFile_2x_result = arcpy.Resample_management(bareEarthMinFile, bareEarthMinFile_2x, '2', 'BILINEAR')
+                    # bareEarthMinFile = bareEarthMinFile.replace('1m', '2m')#'M:\\DEP\\LiDAR_Current\\surf_el_Lib\\07080105\\be_min_2m_070801050202.tif'
+                elif proc_size >= 2:
+                    firstReturnMaxFile_2x = firstReturnMaxFile
+                    bareEarthMinFile_2x = bareEarthMinFile
+                else:
+                    log.warning('proc_size is less than 1, this is unexpected')
+
+                firstReturnMax2xRaster = arcpy.Raster(firstReturnMaxFile_2x)
+                bareEarthReturnMin2xRaster = arcpy.Raster(bareEarthMinFile_2x)
+
+                arcpy.env.cellSize = firstReturnMax2xRaster#firstReturnMaxFile#tElevFile#_Xm#demListVal
+                log.info(f'cellSize has been set to: {arcpy.env.cellSize}')
+                arcpy.env.extent = firstReturnMax2xRaster#tElevFile_Xm
+                arcpy.env.mask = firstReturnMax2xRaster#tElevFile_Xm
+
+                hag_2nd = firstReturnMax2xRaster - bareEarthReturnMin2xRaster
+                hag_is_null = IsNull(hag_2nd)#IsNull
+                hag_only_null = Con(hag_is_null, 1)
+
+                fs_3x3_hag_only_null = FocalStatistics(hag_only_null, NbrRectangle(3,3, 'CELL'), 'SUM')
+                remove_gaps_mask = fs_3x3_hag_only_null > (3*3/2)
+                either_hag_gap_mask = remove_gaps_mask | hag_is_null
+                # throw out hag_only_shrink on from above
+                hag_null_no_little_gaps = Con(either_hag_gap_mask, 1)
+                hag_only_null.save(opj(sgdb, 'hag_only_null'))
+                hag_null_no_little_gaps.save(opj(sgdb, 'hag_null_no_little_gaps'))
+
+
+                hag_null_no_little_gaps_rg = RegionGroup(hag_null_no_little_gaps)
+                hag_null_no_little_biggerThanAreaThresh = Con(hag_null_no_little_gaps_rg, 1, 0, '"Count" * ' + str(float(hag_null_no_little_gaps_rg.meanCellHeight) ** 2) + ' > ' + str(4))#area_threshold))
+                fst7_hag_rg_sum = FocalStatistics(hag_null_no_little_biggerThanAreaThresh, arcpy.sa.NbrRectangle(7, 7, "CELL"), "SUM")
+                fst7_hag_rg_sum.save(opj(sgdb, 'fst7_sum'))
+                little_near_big = Con(fst7_hag_rg_sum > 0, hag_null_no_little_biggerThanAreaThresh)
+                little_near_big_is_null = IsNull(little_near_big)
+                little_near_big_is_null.save(opj(sgdb, 'lnb'))
+                little_near_big_1s = little_near_big_is_null < 1
+
+
+
     ##    ####----------------------------------------------------------------------------
     ##            ## Fix bridge elevations
 
-                bridge_fix_list = []
+    #             bridge_fix_list = []
 
-                # Clip = opj(sgdb, 'buf_' + huc12 + '_1km')
-                inm = 'in_memory'
-                hucRoadsIncService = arcpy.Clip_analysis(roadsFc, Clip, opj(inm, "roads_all"))
-                if 'fclass' in df.getfields(hucRoadsIncService):
-                    hucRoadsWhole = arcpy.Select_analysis(hucRoadsIncService, opj(inm, 'roads'), 'fclass <> \'service\' AND fclass <> \'path\'AND fclass <> \'cycleway\'AND fclass <> \'footway\'')
-                else:
-                    hucRoadsWhole = arcpy.Select_analysis(hucRoadsIncService, opj(inm, 'roads'), 'type <> \'service\' AND type <> \'path\'')
+    #             # Clip = opj(sgdb, 'buf_' + huc12 + '_1km')
+    #             inm = 'in_memory'
+    #             hucRoadsIncService = arcpy.Clip_analysis(roadsFc, Clip, opj(inm, "roads_all"))
+    #             if 'fclass' in df.getfields(hucRoadsIncService):
+    #                 hucRoadsWhole = arcpy.Select_analysis(hucRoadsIncService, opj(inm, 'roads'), 'fclass <> \'service\' AND fclass <> \'path\'AND fclass <> \'cycleway\'AND fclass <> \'footway\'')
+    #             else:
+    #                 hucRoadsWhole = arcpy.Select_analysis(hucRoadsIncService, opj(inm, 'roads'), 'type <> \'service\' AND type <> \'path\'')
 
-                hucRoads = arcpy.FeatureToLine_management(hucRoadsWhole, opj(inm, 'roads_broken'))
-                hucRoadsBuffer = arcpy.Buffer_analysis(hucRoads, opj(inm, 'roads_buffer'), str(proc_size) + ' METERS')
+    #             hucRoads = arcpy.FeatureToLine_management(hucRoadsWhole, opj(inm, 'roads_broken'))
+    #             hucRoadsBuffer = arcpy.Buffer_analysis(hucRoads, opj(inm, 'roads_buffer'), str(proc_size) + ' METERS')
 
-                hucRoadsRaster = arcpy.PolygonToRaster_conversion(hucRoadsBuffer, 'oneway', opj(sgdb, 'roads_rast'), cellsize = str(proc_size))
+    #             hucRoadsRaster = arcpy.PolygonToRaster_conversion(hucRoadsBuffer, 'oneway', opj(sgdb, 'roads_rast'), cellsize = str(proc_size))
 
-                partialNdRegions = Con(hucRoadsRaster, moreNdRegions2Fix)
+    #             partialNdRegions = Con(hucRoadsRaster, moreNdRegions2Fix)
 
-                # expand rDepth by a cell to make sure it hits road
-                rDepth_fs = FocalStatistics(rDepth)
-                partial_nd_in_rdepth = Con(rDepth_fs, partialNdRegions)
+    #             # expand rDepth by a cell to make sure it hits road
+    #             rDepth_fs = FocalStatistics(rDepth)
+    #             partial_nd_in_rdepth = Con(rDepth_fs, partialNdRegions)
 
-                if df.testForZero(partial_nd_in_rdepth):#False
+    #             if df.testForZero(partial_nd_in_rdepth):#False
 
-                    full_nd_2_test = df.fullZoneByZs(partial_nd_in_rdepth, moreNdRegions2Fix)
+    #                 full_nd_2_test = df.fullZoneByZs(partial_nd_in_rdepth, moreNdRegions2Fix)
 
-                    # make sure the fill region is deep enough to be worth correcting
-                    rDepth_rg = RegionGroup(rDepthPosAs1, 'EIGHT')
-                    rDepth_rg_min = ZonalStatistics(rDepth_rg, 'VALUE', pitFilledDEM, 'MINIMUM')
-                    rDepth_rg_max = ZonalStatistics(rDepth_rg, 'VALUE', pitFilledDEM, 'MAXIMUM')
-                    # use 1.5x IA 2010 RMSE as threshold
-                    rDepth_test = (rDepth_rg_max - rDepth_rg_min) > 27#75
-                    rDepth_filtered = Con(rDepth_test, rDepth_rg_min)
-                    ####            rDepth_min_bridges = Con(bridge_voids, rDepth_rg_min)
+    #                 # make sure the fill region is deep enough to be worth correcting
+    #                 rDepth_rg = RegionGroup(rDepthPosAs1, 'EIGHT')
+    #                 rDepth_rg_min = ZonalStatistics(rDepth_rg, 'VALUE', pitFilledDEM, 'MINIMUM')
+    #                 rDepth_rg_max = ZonalStatistics(rDepth_rg, 'VALUE', pitFilledDEM, 'MAXIMUM')
+    #                 # use 1.5x IA 2010 RMSE as threshold
+    #                 rDepth_test = (rDepth_rg_max - rDepth_rg_min) > 27#75
+    #                 rDepth_filtered = Con(rDepth_test, rDepth_rg_min)
+    #                 ####            rDepth_min_bridges = Con(bridge_voids, rDepth_rg_min)
 
-                    # some no data areas on larger streams/rivers may be very big, trim to road buffer
-                    full_nd_in_road_buffer = Con(hucRoadsRaster, full_nd_2_test)
+    #                 # some no data areas on larger streams/rivers may be very big, trim to road buffer
+    #                 full_nd_in_road_buffer = Con(hucRoadsRaster, full_nd_2_test)
 
-                    full_regroup_all = RegionGroup(full_nd_in_road_buffer, 'EIGHT')
-                    # remove regions with area less than 5 cells at 2m resolution?
-                    size_threshold = 5 * pow(2,2) / pow(proc_size, 2)
-                    full_regroup_big = Con(full_regroup_all, full_regroup_all, '', "COUNT > " + str(size_threshold))
-    ##                rtp_possible_bridges = arcpy.conversion.RasterToPolygon(full_regroup_big, opj(sgdb, 'maybe_bridges'), 'NO_SIMPLIFY')
+    #                 full_regroup_all = RegionGroup(full_nd_in_road_buffer, 'EIGHT')
+    #                 # remove regions with area less than 5 cells at 2m resolution?
+    #                 size_threshold = 5 * pow(2,2) / pow(proc_size, 2)
+    #                 full_regroup_big = Con(full_regroup_all, full_regroup_all, '', "COUNT > " + str(size_threshold))
+    # ##                rtp_possible_bridges = arcpy.conversion.RasterToPolygon(full_regroup_big, opj(sgdb, 'maybe_bridges'), 'NO_SIMPLIFY')
 
-                    hag_gt50 = Con(hag > 50, hag)
-                    hag_gt50_range = FocalStatistics(hag_gt50, '', 'RANGE')
-    ##                hag_gt50_std = FocalStatistics(hag_gt50, '', 'STD')
-                    hag0_gt50_range = Con(IsNull(hag_gt50_range), 0, hag_gt50_range)
-                    hag_median = ZonalStatistics(full_regroup_big, 'VALUE', hag0_gt50_range, 'MEDIAN')
-                    # if range > 150, likely vegetation due to excessive range from HUC102000010607 and 102500091002
-                    range_threshold = 150
-                    full_regroup = Con(hag_median < range_threshold, full_regroup_big)
+    #                 hag_gt50 = Con(hag > 50, hag)
+    #                 hag_gt50_range = FocalStatistics(hag_gt50, '', 'RANGE')
+    # ##                hag_gt50_std = FocalStatistics(hag_gt50, '', 'STD')
+    #                 hag0_gt50_range = Con(IsNull(hag_gt50_range), 0, hag_gt50_range)
+    #                 hag_median = ZonalStatistics(full_regroup_big, 'VALUE', hag0_gt50_range, 'MEDIAN')
+    #                 # if range > 150, likely vegetation due to excessive range from HUC102000010607 and 102500091002
+    #                 range_threshold = 150
+    #                 full_regroup = Con(hag_median < range_threshold, full_regroup_big)
                     
-                    full_nd_table = arcpy.CopyRows_management(full_regroup, opj(sgdb, 'full_nd_tbl'))
-                    full_nd_values = [row[0] for row in arcpy.da.SearchCursor(full_nd_table, ['VALUE'])]
+    #                 full_nd_table = arcpy.CopyRows_management(full_regroup, opj(sgdb, 'full_nd_tbl'))
+    #                 full_nd_values = [row[0] for row in arcpy.da.SearchCursor(full_nd_table, ['VALUE'])]
 
-                    for j in range(1, 3):
-        ##            j = 1
-                        if j == 1:
-                            nd_2_test = full_regroup
-                        else:
-                            failed_first_time = Con(IsNull(bridge_test_passed), full_regroup)
-                            nd_2_test = failed_first_time
+    #                 for j in range(1, 3):
+    #     ##            j = 1
+    #                     if j == 1:
+    #                         nd_2_test = full_regroup
+    #                     else:
+    #                         failed_first_time = Con(IsNull(bridge_test_passed), full_regroup)
+    #                         nd_2_test = failed_first_time
 
-                        if len(full_nd_values) > 4000:
-                            full_nd_values1 = full_nd_values[:int(len(full_nd_values)/2)]
-                            full_nd_values2 = full_nd_values[int(len(full_nd_values)/2):]
-                            expand_full_nd1 = Expand(nd_2_test, j, full_nd_values1)
-                            expand_full_nd2 = Expand(nd_2_test, j, full_nd_values2)
-                            expand_full_nd = CellStatistics([expand_full_nd1, expand_full_nd2], 'MAXIMUM')
-                        else:
-                            expand_full_nd = Expand(nd_2_test, j, full_nd_values)
+    #                     if len(full_nd_values) > 4000:
+    #                         full_nd_values1 = full_nd_values[:int(len(full_nd_values)/2)]
+    #                         full_nd_values2 = full_nd_values[int(len(full_nd_values)/2):]
+    #                         expand_full_nd1 = Expand(nd_2_test, j, full_nd_values1)
+    #                         expand_full_nd2 = Expand(nd_2_test, j, full_nd_values2)
+    #                         expand_full_nd = CellStatistics([expand_full_nd1, expand_full_nd2], 'MAXIMUM')
+    #                     else:
+    #                         expand_full_nd = Expand(nd_2_test, j, full_nd_values)
 
-                        just_expand_nd = Con(IsNull(nd_2_test), expand_full_nd)
+    #                     just_expand_nd = Con(IsNull(nd_2_test), expand_full_nd)
 
-                        just_expand_min = ZonalStatistics(just_expand_nd, 'VALUE', pitFilledDEM, "MINIMUM")
-                        just_expand_max = ZonalStatistics(just_expand_nd, 'VALUE', pitFilledDEM, "MAXIMUM")
+    #                     just_expand_min = ZonalStatistics(just_expand_nd, 'VALUE', pitFilledDEM, "MINIMUM")
+    #                     just_expand_max = ZonalStatistics(just_expand_nd, 'VALUE', pitFilledDEM, "MAXIMUM")
 
-                        if j == 1:
-                            low_thresh = 0.2
-                            high_thresh = 0.8
+    #                     if j == 1:
+    #                         low_thresh = 0.2
+    #                         high_thresh = 0.8
 
-                        else:
-                            low_thresh = 0.25
-                            high_thresh = 0.75
+    #                     else:
+    #                         low_thresh = 0.25
+    #                         high_thresh = 0.75
 
-                        min_plus_25 = just_expand_min + low_thresh * (just_expand_max - just_expand_min)
-                        min_plus_75 = just_expand_min + high_thresh * (just_expand_max - just_expand_min)
+    #                     min_plus_25 = just_expand_min + low_thresh * (just_expand_max - just_expand_min)
+    #                     min_plus_75 = just_expand_min + high_thresh * (just_expand_max - just_expand_min)
 
-                        le_twenty = Con(pitFilledDEM <= min_plus_25, 1)
-                        ge_eighty = Con(pitFilledDEM >= min_plus_75, 1)
+    #                     le_twenty = Con(pitFilledDEM <= min_plus_25, 1)
+    #                     ge_eighty = Con(pitFilledDEM >= min_plus_75, 1)
 
-                        le_twenty_rg = RegionGroup(le_twenty, 'EIGHT')
-                        ge_eighty_rg = RegionGroup(ge_eighty, 'EIGHT')
+    #                     le_twenty_rg = RegionGroup(le_twenty, 'EIGHT')
+    #                     ge_eighty_rg = RegionGroup(ge_eighty, 'EIGHT')
 
-                        expand_le_rg_var = ZonalStatistics(just_expand_nd, 'VALUE', le_twenty_rg, 'VARIETY')
-                        expand_ge_rg_var = ZonalStatistics(just_expand_nd, 'VALUE', ge_eighty_rg, 'VARIETY')
+    #                     expand_le_rg_var = ZonalStatistics(just_expand_nd, 'VALUE', le_twenty_rg, 'VARIETY')
+    #                     expand_ge_rg_var = ZonalStatistics(just_expand_nd, 'VALUE', ge_eighty_rg, 'VARIETY')
 
-                        bridge_voids = (expand_le_rg_var >= 2) & (expand_ge_rg_var >= 2)
+    #                     bridge_voids = (expand_le_rg_var >= 2) & (expand_ge_rg_var >= 2)
 
-                        bridge_test_TF = ZonalStatistics(expand_full_nd, 'Value', bridge_voids, 'MAXIMUM')
+    #                     bridge_test_TF = ZonalStatistics(expand_full_nd, 'Value', bridge_voids, 'MAXIMUM')
 
-                        bridge_test_passed = Con(bridge_test_TF > 0, expand_full_nd)
+    #                     bridge_test_passed = Con(bridge_test_TF > 0, expand_full_nd)
 
-                        # make sure the elevations of the fill region and no data expansion are similar
-                        expand_full_nd_rdepth_min = ZonalStatistics(expand_full_nd, 'Value', rDepth_filtered, 'MINIMUM')
+    #                     # make sure the elevations of the fill region and no data expansion are similar
+    #                     expand_full_nd_rdepth_min = ZonalStatistics(expand_full_nd, 'Value', rDepth_filtered, 'MINIMUM')
                         
-                        expand_full_nd_expand_min = ZonalStatistics(expand_full_nd, 'Value', just_expand_min, 'MINIMUM')
-                        rdepth_expand_min_dif = expand_full_nd_expand_min - expand_full_nd_rdepth_min
-        ####                # if not, filter out those with a large difference in elevation
-        ####                rDepth_filtered2 = Con(rdepth_expand_min_dif < 50, rDepth_filtered)
+    #                     expand_full_nd_expand_min = ZonalStatistics(expand_full_nd, 'Value', just_expand_min, 'MINIMUM')
+    #                     rdepth_expand_min_dif = expand_full_nd_expand_min - expand_full_nd_rdepth_min
+    #     ####                # if not, filter out those with a large difference in elevation
+    #     ####                rDepth_filtered2 = Con(rdepth_expand_min_dif < 50, rDepth_filtered)
 
-                        bridge_voids_min_el = ZonalStatistics(expand_full_nd, 'Value', rDepth_filtered, 'MINIMUM')
+    #                     bridge_voids_min_el = ZonalStatistics(expand_full_nd, 'Value', rDepth_filtered, 'MINIMUM')
 
-                        if j == 1:
-                            # recode the bridge and lowest elevations to fill region minimum
-                            void_and_low = CellStatistics([nd_2_test, le_twenty], 'MAXIMUM')
-                        else:
-                            pass
-                        # get a path between lowest elevations and highest elevations for recoding elevation to edge/outside of void
-                        bridge_voids_le_rg = Con(bridge_test_passed, le_twenty_rg)
-                        bridge_voids_le_rg_min = ZonalStatistics(bridge_test_passed, 'VALUE', bridge_voids_le_rg, 'MINIMUM')
-                        bridge_voids_le_rg_max = ZonalStatistics(bridge_test_passed, 'VALUE', bridge_voids_le_rg, 'MAXIMUM')
-                        bridge_voids_min = Con(bridge_voids_le_rg_min == bridge_voids_le_rg, bridge_voids_le_rg)
-                        bridge_voids_max = Con(bridge_voids_le_rg_max == bridge_voids_le_rg, bridge_voids_le_rg)
-                        rel_el = pitFilledDEM - bridge_voids_min_el
-                        cd = CostDistance(bridge_voids_min, rel_el, out_backlink_raster = opj(sgdb, 'back_lnk_bridge'))
-                        bridge_cp = CostPath(bridge_voids_max, cd, opj(sgdb, 'back_lnk_bridge'))
+    #                     if j == 1:
+    #                         # recode the bridge and lowest elevations to fill region minimum
+    #                         void_and_low = CellStatistics([nd_2_test, le_twenty], 'MAXIMUM')
+    #                     else:
+    #                         pass
+    #                     # get a path between lowest elevations and highest elevations for recoding elevation to edge/outside of void
+    #                     bridge_voids_le_rg = Con(bridge_test_passed, le_twenty_rg)
+    #                     bridge_voids_le_rg_min = ZonalStatistics(bridge_test_passed, 'VALUE', bridge_voids_le_rg, 'MINIMUM')
+    #                     bridge_voids_le_rg_max = ZonalStatistics(bridge_test_passed, 'VALUE', bridge_voids_le_rg, 'MAXIMUM')
+    #                     bridge_voids_min = Con(bridge_voids_le_rg_min == bridge_voids_le_rg, bridge_voids_le_rg)
+    #                     bridge_voids_max = Con(bridge_voids_le_rg_max == bridge_voids_le_rg, bridge_voids_le_rg)
+    #                     rel_el = pitFilledDEM - bridge_voids_min_el
+    #                     cd = CostDistance(bridge_voids_min, rel_el, out_backlink_raster = opj(sgdb, 'back_lnk_bridge'))
+    #                     bridge_cp = CostPath(bridge_voids_max, cd, opj(sgdb, 'back_lnk_bridge'))
 
-                        min_location_in_fr = rDepth_rg_min == pitFilledDEM
-                        fr_min_eq_bridge_voids_min_el = rDepth_rg_min == bridge_voids_min_el
-                        fr_min_eq_as_fr = Con(fr_min_eq_bridge_voids_min_el, rDepth_rg)
-                        full_fr_min_eq = df.fullZoneByZs(fr_min_eq_as_fr, rDepth_rg)
-                        fr_min_location_for_bridge = Con(full_fr_min_eq, min_location_in_fr)
+    #                     min_location_in_fr = rDepth_rg_min == pitFilledDEM
+    #                     fr_min_eq_bridge_voids_min_el = rDepth_rg_min == bridge_voids_min_el
+    #                     fr_min_eq_as_fr = Con(fr_min_eq_bridge_voids_min_el, rDepth_rg)
+    #                     full_fr_min_eq = df.fullZoneByZs(fr_min_eq_as_fr, rDepth_rg)
+    #                     fr_min_location_for_bridge = Con(full_fr_min_eq, min_location_in_fr)
 
-                        rel_el2 = pitFilledDEM - rDepth_rg_min
-                        rel_el_cs_min = CellStatistics([rel_el, rel_el2], 'MINIMUM')
-                        # can't have 0 in cost distance in Pro
-                        rel_el_cs_min_plus_1 = rel_el_cs_min + 1
-                        fr_min_location_for_bridge_T = Con(fr_min_location_for_bridge, rDepth_rg)
-                        cd_to_fr_min = CostDistance(fr_min_location_for_bridge_T, rel_el_cs_min_plus_1, out_backlink_raster = opj(sgdb, 'back_link_fr_min'))
-                        void_and_low_pre = CellStatistics([nd_2_test, le_twenty], 'MAXIMUM')
-                        cp_to_fr_min = CostPath(void_and_low_pre, cd_to_fr_min, opj(sgdb, 'back_link_fr_min'))
-        ##                cp_to_fr_min = CostPath(bridge_test_passed, cd_to_fr_min, opj(sgdb, 'back_link_fr_min'))
-        ##                cp_to_fr_min2 = CostPath(bridge_cp, cd_to_fr_min, opj(sgdb, 'back_link_fr_min'))
-                        # we don't want to change the minimum elevation
-                        cp_to_fr_min_shorter = Con(IsNull(fr_min_location_for_bridge_T), cp_to_fr_min)
-                        # this is more than just the true bridges, filter to true bridges using new_bridge_el
-        ##                void_and_low = CellStatistics([nd_2_test, le_twenty, cp], 'MAXIMUM')
-                        void_and_low= CellStatistics([void_and_low_pre, cp_to_fr_min_shorter], 'MAXIMUM')
+    #                     rel_el2 = pitFilledDEM - rDepth_rg_min
+    #                     rel_el_cs_min = CellStatistics([rel_el, rel_el2], 'MINIMUM')
+    #                     # can't have 0 in cost distance in Pro
+    #                     rel_el_cs_min_plus_1 = rel_el_cs_min + 1
+    #                     fr_min_location_for_bridge_T = Con(fr_min_location_for_bridge, rDepth_rg)
+    #                     cd_to_fr_min = CostDistance(fr_min_location_for_bridge_T, rel_el_cs_min_plus_1, out_backlink_raster = opj(sgdb, 'back_link_fr_min'))
+    #                     void_and_low_pre = CellStatistics([nd_2_test, le_twenty], 'MAXIMUM')
+    #                     cp_to_fr_min = CostPath(void_and_low_pre, cd_to_fr_min, opj(sgdb, 'back_link_fr_min'))
+    #     ##                cp_to_fr_min = CostPath(bridge_test_passed, cd_to_fr_min, opj(sgdb, 'back_link_fr_min'))
+    #     ##                cp_to_fr_min2 = CostPath(bridge_cp, cd_to_fr_min, opj(sgdb, 'back_link_fr_min'))
+    #                     # we don't want to change the minimum elevation
+    #                     cp_to_fr_min_shorter = Con(IsNull(fr_min_location_for_bridge_T), cp_to_fr_min)
+    #                     # this is more than just the true bridges, filter to true bridges using new_bridge_el
+    #     ##                void_and_low = CellStatistics([nd_2_test, le_twenty, cp], 'MAXIMUM')
+    #                     void_and_low= CellStatistics([void_and_low_pre, cp_to_fr_min_shorter], 'MAXIMUM')
 
 
-                        # increase min el by 1 so it will flow to deepest cell in fr
-                        new_bridge_el_plus1 = Con(bridge_test_TF == 1, bridge_voids_min_el + 1)
-                        fr_min_plus1 = rDepth_rg_min + 1
-                        fr_bridge_el_plus1 = CellStatistics([new_bridge_el_plus1, fr_min_plus1], 'MINIMUM')
+    #                     # increase min el by 1 so it will flow to deepest cell in fr
+    #                     new_bridge_el_plus1 = Con(bridge_test_TF == 1, bridge_voids_min_el + 1)
+    #                     fr_min_plus1 = rDepth_rg_min + 1
+    #                     fr_bridge_el_plus1 = CellStatistics([new_bridge_el_plus1, fr_min_plus1], 'MINIMUM')
 
-                        bridge_fix_el = Con(void_and_low, fr_bridge_el_plus1)
-                        bridge_fix_el.save(opj(sgdb, 'b_fx_el' + str(j)))
-                        bridge_fix_list.append(bridge_fix_el)
+    #                     bridge_fix_el = Con(void_and_low, fr_bridge_el_plus1)
+    #                     bridge_fix_el.save(opj(sgdb, 'b_fx_el' + str(j)))
+    #                     bridge_fix_list.append(bridge_fix_el)
 
-                    if len(bridge_fix_list) > 0:
-                        bridge_fix_els = CellStatistics(bridge_fix_list, 'MINIMUM')
+    #                 if len(bridge_fix_list) > 0:
+    #                     bridge_fix_els = CellStatistics(bridge_fix_list, 'MINIMUM')
 
-                        # replace bridge and nearbly low elevations in DEM
-                        bridge_fixed_dem = Con(IsNull(bridge_fix_els), flatPondDEM, bridge_fix_els)
+    #                     # replace bridge and nearbly low elevations in DEM
+    #                     bridge_fixed_dem = Con(IsNull(bridge_fix_els), flatPondDEM, bridge_fix_els)
 
-                        ndAllFixedDEM = bridge_fixed_dem
-                    else:
-                        ndAllFixedDEM = flatPondDEM
+    #                     ndAllFixedDEM = bridge_fixed_dem
+    #                 else:
+    #                     ndAllFixedDEM = flatPondDEM
 
-                else:
-                    ndAllFixedDEM = flatPondDEM
+    #             else:
+    #                 ndAllFixedDEM = flatPondDEM
+                ndAllFixedDEM = flatPondDEM
                     
                 ndAllFixedDEM_fd = FlowDirection(ndAllFixedDEM)
                 ndAllFixedDEM_fa = FlowAccumulation(ndAllFixedDEM_fd)
@@ -1336,40 +1141,26 @@ class msgStub:
 #         arcpy.AddMessage("Whoo, hoo! Running from Python Window!")
 #         cleanup = False
 
-#         parameters = ["C:/Program Files/ArcGIS/Pro/bin/Python/envs/arcgispro-py3/pythonw.exe",
-#     "C:/DEP/Scripts/basics/cmd_flattener_DEM.pyt",
-#     "M:/DEP/LiDAR_Current/elev_FLib_mean18/07080105/ef_1m_070801050901.tif",
-#     "M:/DEP/LiDAR_Current/count_Lib/07080105/cnt_be_1m_070801050901.tif",
-#     "M:/DEP/LiDAR_Current/count_Lib/07080105/cnt_fr_1m_070801050901.tif",
-#     "M:/DEP/LiDAR_Current/surf_el_Lib/07080105/fr_max_1m_070801050901.tif",
-#     "M:/DEP/LiDAR_Current/int_Lib/07080105/fr_int_max_1m_070801050901.tif",
-#     "M:/DEP/Man_Data_ACPF/dep_ACPF2023/07080105/idepACPF070801050901.gdb/buf_070801050901",
+#         parameters =     ["C:/Program Files/ArcGIS/Pro/bin/Python/envs/arcgispro-py3/pythonw.exe",
+#     "C:/Github/hydro_dems/cmd_flattener_DEM.pyt",
+#     "E:/DEP_Checkout/LiDAR_Current/elev_TLib_mnmx18/07080105/et_1m_070801050202.tif",
+#     "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/be_min_1m_070801050202.tif",
+#     "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/ar_min_1m_070801050202.tif",
+#     "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/fr_max_1m_070801050202.tif",
+#     "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_be_1m_070801050202.tif",
+#     "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_fr_1m_070801050202.tif",
+#     "E:/DEP_Checkout/LiDAR_Current/int_Lib/07080105/fr_int_min_1m_070801050202.tif",
+#     "M:/DEP/Man_Data_ACPF/dep_ACPF2024/07080105/idepACPF070801050202.gdb/buf070801050202",
 #     "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/roads_merge",
 #     "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/waterways",
 #     "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/water",
-#     "M:/DEP/LiDAR_Current/bl_Lib/07080105/breaks_07080105.gdb/break_polys_070801050901",
-#     "M:/DEP/LiDAR_Current/bl_Lib/07080105/breaks_07080105.gdb/break_lines_070801050901",
-#     "E:/DEP_Proc/DEMProc/Void_dem2013_1m_070801050901",
-#     "M:/DEP/LiDAR_Current/elev_VLib_mean18/07080105/ev_1m_070801050901.tif",
-#     "M:/DEP/LiDAR_Current/voids_Lib_mean18/07080105/bigvds_1m_070801050901.tif",
-#     "M:/DEP/LiDAR_Current/voids_Lib_mean18/07080105/medvds_1m_070801050901.tif",
-#     "E:/DEP_Proc/Logs/Void_dem2013_1m_070801050901.txt"]
-#     #     ["C:/Program Files/ArcGIS/Pro/bin/Python/envs/arcgispro-py3/pythonw.exe",
-# 	# "C:/DEP/Scripts/basics/cmd_flattener_DEM.pyt",
-# 	# "C:/DEP/LiDAR_Current/elev_FLib_mean18/07080105/ef3m070801050901.tif",
-# 	# "C:/DEP/LiDAR_Current/count_Lib/07080105/cbe3m070801050901.tif",
-#     # "C:/DEP/LiDAR_Current/count_Lib/07080105/cfr3m070801050901.tif",
-# 	# "C:/DEP/LiDAR_Current/surf_el_Lib/07080105/frmax3m070801050901.tif",
-# 	# "C:/DEP/LiDAR_Current/int_Lib/07080105/fr_int_max3m070801050901.tif",
-# 	# "C:/DEP/Man_Data_ACPF/dep_ACPF2022/07080105/idepACPF070801050901.gdb/buf_070801050901",
-# 	# "C:/DEP/Basedata_Summaries/Basedata_26915.gdb/roads_merge",
-# 	# "C:/DEP/Basedata_Summaries/Basedata_26915.gdb/waterways",
-# 	# "C:/DEP/Basedata_Summaries/Basedata_26915.gdb/water",
-# 	# "C:/DEP/LiDAR_Current/bl_Lib/07080105/breaks_07080105.gdb/break_polys_070801050901",
-# 	# "C:/DEP_Proc/DEMProc/Void_dem2013_3m_070801050901",
-# 	# "C:/DEP/LiDAR_Current/elev_VLib_mean18/07080105/ev3m070801050901.tif",
-# 	# "C:/DEP/LiDAR_Current/voids_Lib_mean18/07080105/bigvds3m070801050901.tif",
-# 	# "C:/DEP/LiDAR_Current/voids_Lib_mean18/07080105/medvds3m070801050901.tif"]
+#     "E:/DEP_Proc/DEMProc/LAS_dem2013_2m_070801050202/scratch.gdb/Inland_Ponds_Lakes",
+#     "E:/DEP_Proc/DEMProc/LAS_dem2013_2m_070801050202/scratch.gdb/Inland_Streams_Rivers",
+#     "E:/DEP_Proc/DEMProc/Void_dem2013_1m_070801050202",
+#     "E:/DEP_Checkout/LiDAR_Current/elev_VLib_mnmx18/07080105/ev_1m_070801050202.tif",
+#     "E:/DEP_Checkout/LiDAR_Current/voids_Lib_mnmx18/07080105/bigvds_1m_070801050202.tif",
+#     "E:/DEP_Checkout/LiDAR_Current/voids_Lib_mnmx18/07080105/medvds_1m_070801050202.tif",
+#     "E:/DEP_Proc/Logs/cmd_flattener_DEM_main_070801050202_2026_12_07_12_09_01.txt"]
 
 #         for i in parameters[2:]:
 #             sys.argv.append(i)
@@ -1381,7 +1172,7 @@ class msgStub:
 #     messages = msgStub()
 
 #     # input_dem, output_dem, plib_metadata, depressions_fc, depth_threshold, area_threshold, procDir = [i for i in sys.argv[1:]]
-#     fillTif, cntTif, cnt1rTif, surfaceElevFile, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breakpolys, breaklines, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName = [i for i in sys.argv[1:]]
+#     fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName = [i for i in sys.argv[1:]]
 
-#     doFlattener(fillTif, cntTif, cnt1rTif, surfaceElevFile, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breakpolys, breaklines, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, messages)
+#     doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, messages)
 #     arcpy.AddMessage("Back from doing!")
