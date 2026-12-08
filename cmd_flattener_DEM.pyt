@@ -483,7 +483,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             log.warning('proc_size is not 1, this is unexpected')
             log.warning('proc_size of 1 is suggested to better filter small voids in returns')            
 
-        gdb = sgdb + "\\"
+        # gdb = sgdb + "\\"
         cp = voidProc + "\\"
         inm = 'in_memory\\'
 
@@ -492,7 +492,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
         log.info('log file is ' + logName)
         log.debug('starting raster copy')
     ## Copy the Pitfilled and Punched DEMs to the workspace (not needed, just better for display than TIFFs)
-        pitFilledDEM = Raster(arcpy.CopyRaster_management(fillTif, opj(gdb, os.path.splitext(os.path.basename(fillTif))[0])))
+        pitFilledDEM = Raster(arcpy.CopyRaster_management(fillTif, opj(sgdb, os.path.splitext(os.path.basename(fillTif))[0])))
         arcpy.env.extent = pitFilledDEM.extent
 
         bestestDEM = pitFilledDEM
@@ -506,17 +506,23 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
     ## Create a layer of WBD boundary to buffer and clip datasets with
         # huc12Lyr = arcpy.MakeFeatureLayer_management(huc12Fc, 'HUC12FCLayer', '"HUC12" = \'' + huc12 + "'")
         # bnd = arcpy.CopyFeatures_management(huc12Lyr, opj(gdb, "bnd_" + huc12))
-        Clip = arcpy.CopyFeatures_management(buf_bnd, opj(gdb, 'buf_' + huc12 + '_1km'))#, '1000 METER')
+        Clip = arcpy.CopyFeatures_management(buf_bnd, opj(sgdb, 'buf_' + huc12 + '_1km'))#, '1000 METER')
         # buffer buffered boundary another 4km
-        Clip5K = arcpy.Buffer_analysis(Clip, opj(gdb, 'buf_' + huc12 + '_5km'), '4000 METER')
+        Clip5K = arcpy.Buffer_analysis(Clip, opj(sgdb, 'buf_' + huc12 + '_5km'), '4000 METER')
 
         # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
-        water = arcpy.Clip_analysis(input_water, Clip, opj(gdb, 'water'))
-        water5K = arcpy.Clip_analysis(input_water, Clip5K, opj(gdb, 'water5K'))
-        if arcpy.Exists(breaks_lakes):
-            breaks = arcpy.Clip_analysis(breaks_lakes, Clip, opj(gdb, 'breaks_lakes'))
-        if arcpy.Exists(breaks_lakes):
-            breaks = arcpy.Clip_analysis(breaks_lakes, Clip, opj(gdb, 'breaks_lakes'))
+        water = arcpy.Clip_analysis(input_water, Clip, opj(sgdb, 'water'))
+        water5K = arcpy.Clip_analysis(input_water, Clip5K, opj(sgdb, 'water5K'))
+        breaks_rivers_path = opj(sgdb, 'breaks_rivers')
+        if breaks_rivers is not None:
+            if arcpy.Exists(breaks_rivers):
+                if int(arcpy.GetCount_management(breaks_rivers)[0]) > 0:
+                    breaks_rivers_result = arcpy.Clip_analysis(breaks_rivers, Clip, breaks_rivers_path)
+        breaks_lakes_path = opj(sgdb, 'breaks_lakes')
+        if breaks_lakes is not None:
+            if arcpy.Exists(breaks_lakes):
+                if int(arcpy.GetCount_management(breaks_lakes)[0]) > 0:
+                    breaks_lakes_result = arcpy.Clip_analysis(breaks_lakes, Clip, breaks_lakes_path)
         else:
             breaks = None
 
@@ -528,19 +534,17 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
         # if breaks_rivers exist, code those to return count 9999
         breaks_list_fc = []
         count_field = 'COUNT_CODE'
-        if breaks_rivers is not None:
-            if int(arcpy.GetCount_management(breaks_rivers)[0]) > 0:
-                df.tryAddField(breaks_rivers, count_field, 'LONG')
-                arcpy.CalculateField_management(breaks_rivers, count_field, 9999, 'PYTHON3')
-                breaks_rivers_raster = arcpy.PolygonToRaster_conversion(breaks_rivers, count_field, opj(sgdb, 'breaks_rivers2'))
-                breaks_list_fc.append(breaks_rivers)#_result))
-                breaks_rivers_thin = Thin(breaks_rivers_raster)
-        if breaks_lakes is not None:
-            if int(arcpy.GetCount_management(breaks_lakes)[0]) > 0:
-                df.tryAddField(breaks_lakes, count_field, 'LONG')
-                arcpy.CalculateField_management(breaks_lakes, count_field, 9999, 'PYTHON3')
-                breaks_lakes_raster = arcpy.PolygonToRaster_conversion(breaks_lakes, count_field, opj(sgdb, 'breaks_lakes2'))
-                breaks_list_fc.append(breaks_lakes)#_result))
+        if arcpy.Exists(breaks_rivers_path):#breaks_rivers is not None:
+            df.tryAddField(breaks_rivers_result, count_field, 'LONG')
+            arcpy.CalculateField_management(breaks_rivers_result, count_field, 9999, 'PYTHON3')
+            breaks_rivers_raster = arcpy.PolygonToRaster_conversion(breaks_rivers_result, count_field, opj(sgdb, 'breaks_rivers2'))
+            breaks_list_fc.append(breaks_rivers_result)
+            breaks_rivers_thin = Thin(breaks_rivers_raster)
+        if arcpy.Exists(breaks_lakes_path):#breaks_lakes is not None:
+            df.tryAddField(breaks_lakes_result, count_field, 'LONG')
+            arcpy.CalculateField_management(breaks_lakes_result, count_field, 9999, 'PYTHON3')
+            breaks_lakes_raster = arcpy.PolygonToRaster_conversion(breaks_lakes_result, count_field, opj(sgdb, 'breaks_lakes2'))
+            breaks_list_fc.append(breaks_lakes_result)
         if len(breaks_list_fc) > 1:
             breaks_merged = arcpy.Merge_management(breaks_list_fc, opj(sgdb, 'breaks_merged'))
             breaks_all_rtp = arcpy.PolygonToRaster_conversion(breaks_merged, count_field, opj(sgdb, 'breaks_merged_raster2'))
@@ -572,7 +576,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
             if cntRatio > 0.8:
                 
-                copyCount = arcpy.CopyRaster_management(class2Count0Ws, gdb + class2Count0Ws.name)
+                copyCount = arcpy.CopyRaster_management(class2Count0Ws, opj(sgdb, class2Count0Ws.name))
 
                 arcpy.env.workspace = sgdb#voidProc
 
@@ -642,7 +646,6 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 osm_water_only_polys = arcpy.Select_analysis('water_only_no_lakes', 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
 
                 # eliminate duplicate OSM_ids
-                if df.testForZero(osm_water_only_polys):
                 if df.testForZero(osm_water_only_polys):
                     water_to_flatten_list = []
                     
@@ -769,7 +772,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
                         if ponds2keep.maximum is not None:
 
-                            ponds2FlattenPoly = arcpy.RasterToPolygon_conversion(ponds2keep, opj(gdb, 'ponds_2_flatten'))
+                            ponds2FlattenPoly = arcpy.RasterToPolygon_conversion(ponds2keep, opj(sgdb, 'ponds_2_flatten'))
 
                             # get a good estimate of the actual pond elevation 
                             flat_fs5_range_el = FocalStatistics(flatterRiverDEM, NbrRectangle(5,5), 'RANGE')
