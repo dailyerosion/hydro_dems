@@ -135,7 +135,7 @@ class Tool(object):
         """The source code of the tool."""
         cleanup = False
         params = parameters
-        doPuncher(params[0].valueAsText, params[1].valueAsText, params[2].valueAsText, params[3].valueAsText, params[4].valueAsText, params[5].valueAsText, params[6].valueAsText, params[7].valueAsText, params[8].valueAsText, params[9].valueAsText, params[10].valueAsText, params[11].valueAsText, cleanup, messages)
+        doPuncher(params[0].valueAsText, params[1].valueAsText, params[2].valueAsText, params[3].valueAsText, params[4].valueAsText, params[5].valueAsText, params[6].valueAsText, params[7].valueAsText, params[8].valueAsText, cleanup, messages)
         return
 
     def postExecute(self, parameters):
@@ -395,21 +395,27 @@ def doPuncher(input_dem, plib_metadata, slope_pct, depth_threshold, area_thresho
             log.debug("After rgMinFilledEl for: " + str(sfx))
 
         ## Calculate depth statistics for fill regions
-            # could just use ZonalStatistics here if only depth punching desired
-            zstMaxDepth = ZonalStatisticsAsTable(rgMinFilledEl, "VALUE", rDepth, 'in_memory\\zst_max_dpth')
-            log.debug("After zstMaxDepth for: " + str(sfx))
-            # df.joinDict(rgMinFilledEl, "VALUE", zstMaxDepth, "VALUE", ["MAX"], ["MAX"])
-            joinMax = arcpy.JoinField_management(rgMinFilledEl, "VALUE", zstMaxDepth, "VALUE", "MAX")
-            log.debug("After joinMax for: " + str(sfx))
-        ## Select the appropriate fill regions for enforcement (deep enough or large enough)
-        ##        # fldName is need to fix boggling of max field name for some versions (10.5, 10.6, others?)
-        ##        if version.find('10.5') > -1 or version.find('10.6') > -1:
-            fldName = arcpy.ListFields(rgMinFilledEl, 'MAX*')[0].name
-            rgToPunch = Con(rgMinFilledEl, rgMinFilledEl, "", '"' + fldName + '" > ' + str(depth_threshold) + ' OR "COUNT" * ' + str(float(ProcSize)**2) + ' > ' + str(area_threshold))
-            log.debug("After rgToPunch for: " + str(sfx))
-        ##        else:
-        ##            rgToPunch = Con(rgMinFilledEl, rgMinFilledEl, "", '"MAX" > ' + str(depth_threshold) + ' OR "COUNT" * ' + str(ProcSize**2) + ' > ' + str(area_threshold))
-            arcpy.BuildRasterAttributeTable_management(rgToPunch)
+            zsMaxDepth = ZonalStatistics(rgMinFilledEl, 'VALUE', rDepth, 'MAXIMUM')#'in_memory\\zst_max_dpth')
+            deeperThanDepthThresh = zsMaxDepth > float(depth_threshold)
+            biggerThanAreaThresh = Con(rgMinFilledEl, 1, 0, '"Count" * ' + str(float(ProcSize) ** 2) + ' > ' + str(area_threshold))
+            biggerOrDeeper = biggerThanAreaThresh | deeperThanDepthThresh
+            biggerOrDeeper.save(opj(sgdb, 'bigger_or_deeper'))
+            rgToPunch = Con(biggerOrDeeper, rgMinFilledEl, '', '')
+            log.debug('After rgToPunch for: ' + str(sfx))
+
+        #     # could just use ZonalStatistics here if only depth punching desired
+        #     zstMaxDepth = ZonalStatisticsAsTable(rgMinFilledEl, "VALUE", rDepth, 'in_memory\\zst_max_dpth')
+        #     log.debug("After zstMaxDepth for: " + str(sfx))
+        #     # df.joinDict(rgMinFilledEl, "VALUE", zstMaxDepth, "VALUE", ["MAX"], ["MAX"])
+        #     joinMax = arcpy.JoinField_management(rgMinFilledEl, "VALUE", zstMaxDepth, "VALUE", "MAX")
+        #     log.debug("After joinMax for: " + str(sfx))
+        # ## Select the appropriate fill regions for enforcement (deep enough or large enough)
+        # ##        # fldName is need to fix boggling of max field name for some versions (10.5, 10.6, others?)
+        # ##        if version.find('10.5') > -1 or version.find('10.6') > -1:
+        #     fldName = arcpy.ListFields(rgMinFilledEl, 'MAX*')[0].name
+        #     rgToPunch2 = Con(rgMinFilledEl, rgMinFilledEl, "", '"' + fldName + '" > ' + str(depth_threshold) + ' OR "COUNT" * ' + str(float(ProcSize)**2) + ' > ' + str(area_threshold))
+        #     log.debug("After rgToPunch2 for: " + str(sfx))
+            # arcpy.BuildRasterAttributeTable_management(rgToPunch)
             rgToPunch.save(opj(procDir, 'rg2punch' + sfx))
             log.debug("After rgToPunch savefor: " + str(sfx))
 
@@ -446,7 +452,7 @@ def doPuncher(input_dem, plib_metadata, slope_pct, depth_threshold, area_thresho
             log.debug("Before df.findMaxDepth( for " + str(sfx) + ' at ' + str(time.asctime()))
             ## re-do the calculations for the new DEM
             rDepthNext, maxDepthNext, fillLvlNext = df.findMaxDepth(demWithHoles)
-            log.info('Maximum depth for ' + str(sfx) + ': ' + str(maxDepth) + ' at ' + str(time.asctime()))
+            log.info('Maximum depth Next for ' + str(sfx) + ': ' + str(maxDepthNext) + ' at ' + str(time.asctime()))
             # log.debug("After df.findMaxDepth( for " + str(sfx) + ' at ' + str(time.asctime()))
             ## save fillLvl, rDepth with next iteration number since that's when they would be used
             fillLvl.save(opj(procDir, 'fill_lvl_' + str(index+1)))
@@ -598,9 +604,25 @@ def doPuncher(input_dem, plib_metadata, slope_pct, depth_threshold, area_thresho
         drains_slurrystore = arcpy.Select_analysis(merged_dfs, opj(inm, 'drains_slurrystore'), slurrystore_where)
         df.copyfc(verbose, drains_slurrystore, sgdb)
 
-        drains_merged = arcpy.Merge_management([drains_lagoons, drains_slurrystore], drains_fc)
-        dontDrainList = [row[0] for row in arcpy.da.SearchCursor(drains_merged, [frFld])]
-        # ptr = arcpy.PolygonToRaster_management(dontDrain, frFld, opj(inm, 'dontDrainRaster'), 'MAXIMUM', '', ProcSize)
+        f_streams_fc = opj(sgdb.replace('Cut', "LAS"), "f_streams_gt_100ac_2m_" + huc12)
+        if arcpy.Exists(f_streams_fc):
+            # keep depressions that are in stream flowpaths from becoming drains, i.e. don't drain depressions that are in likely stream locations
+            # was finding problems in HUC07081050306 where retention ponds would become drains because they were in a depression that was in a stream flowpath, but the pond was not draining to the stream
+            log.info(f"f_streams_fc exists: {f_streams_fc}")
+            log.info("using f_streams_fc to revise drain locations (i.e. depressions (like lagoons) that might not drain to streams)")
+            drains_merged_test = arcpy.Merge_management([drains_lagoons, drains_slurrystore], opj(sgdb, 'drains_merged_test'))
+            drains_merged_test_layer = arcpy.MakeFeatureLayer_management(drains_merged_test, 'drains_merged_test_lyr')
+            drains_near_f_streams = arcpy.SelectLayerByLocation_management(drains_merged_test_layer, 'INTERSECT', f_streams_fc, '', 'NEW_SELECTION')
+            arcpy.SelectLayerByAttribute_management(drains_merged_test_layer, 'SWITCH_SELECTION')
+            dontDrainList = [row[0] for row in arcpy.da.SearchCursor(drains_merged_test, [frFld])]
+            # ptr = arcpy.PolygonToRaster_management(dontDrain, frFld, opj(inm, 'dontDrainRaster'), 'MAXIMUM', '', ProcSize)
+            # pass
+        else:
+            log.info(f"f_streams_fc does not exist: {f_streams_fc}")
+            log.info("cannot revise drain locations using likely stream location (i.e. depressions (like lagoons) that might not drain to streams)")
+            drains_merged = arcpy.Merge_management([drains_lagoons, drains_slurrystore], drains_fc)
+            dontDrainList = [row[0] for row in arcpy.da.SearchCursor(drains_merged, [frFld])]
+            # ptr = arcpy.PolygonToRaster_management(dontDrain, frFld, opj(inm, 'dontDrainRaster'), 'MAXIMUM', '', ProcSize)
 
         ##--------------------------------------------------------
         ## Create the punchedDEM (drains to all sinks greater than min depth or min area)
@@ -608,16 +630,18 @@ def doPuncher(input_dem, plib_metadata, slope_pct, depth_threshold, area_thresho
 
         allow_internal_drains = True
         if allow_internal_drains:
+            if len(dontDrainList) > 0:
             # ## generate a raster of all hole locations for easy recreation of punched DEM
-            arcpy.env.workspace = os.path.dirname(str(holes2Punch))
-            holeRasters = arcpy.ListRasters('snkunq_*')
-            punchSinks = CellStatistics(holeRasters, 'MINIMUM')
-            arcpy.env.workspace = sgdb#inm
-            # punchSinks.save(holesTif)
-            places2Drain = df.conByList(dontDrainList, "VALUE", punchSinks, procDir)
-            isn = IsNull(places2Drain)
-            drainedPunchedDEM = Con(isn, punchedDEM, '', 'VALUE = 1')
-            punchedDEM = drainedPunchedDEM
+                arcpy.env.workspace = os.path.dirname(str(holes2Punch))
+                holeRasters = arcpy.ListRasters('snkunq_*')
+                punchSinks = CellStatistics(holeRasters, 'MINIMUM')
+                arcpy.env.workspace = sgdb
+                places2Drain = df.conByList(dontDrainList, 'VALUE', punchSinks, procDir)
+                isn = IsNull(places2Drain)
+                drainedPunchedDEM = Con(isn, punchedDEM, '', 'VALUE = 1')
+                punchedDEM = drainedPunchedDEM
+            else:
+                punchedDEM = punchedDEM
 
         punchedDEM.save(output_dem)
 
