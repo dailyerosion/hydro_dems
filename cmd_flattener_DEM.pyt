@@ -659,7 +659,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                                 f.append(srow[1])
                         # c = df.getFrsAsList(water_only_polys, 'osm_id', '')
                         # big_water = df.selectByList(f, water_only_desc['OIDFieldName'], water5K, 'big_water_5k', '_0', inm)
-                        big_water = df.selectByList(f, 'osm_id', water5K, 'big_water_5k', '_0', inm)
+                        big_water = df.selectByList(f, 'osm_id', water5K, 'big_water_5k', '_0', 'in_memory\\')#inm)
 
                         # find 'large' lakes/reservoirs that we will flatten
                         water_only_polys5K = arcpy.analysis.Select(big_water, 'just_water5K', "fclass = 'water' OR fclass = 'reservoir'")
