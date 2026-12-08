@@ -484,8 +484,8 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             log.warning('proc_size of 1 is suggested to better filter small voids in returns')            
 
         # gdb = sgdb + "\\"
-        cp = voidProc + "\\"
-        inm = 'in_memory\\'
+        # cp = voidProc + "\\"
+        # inm = 'in_memory\\'
 
     ####------------------------------------------------------------------------------
 
@@ -611,7 +611,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
     #             ## These are the no data areas we want to work on 
     #                 ndRegions = Con(nd2WorkTF > 0, RegionGroup(Con(nd2WorkTF, 1), 'EIGHT'))
-                    ndRegions.save(cp + 'nd_rgns')
+                    ndRegions.save(opj(voidProc, 'nd_rgns'))
 
                     ndCleanRegions = ndRegions
 
