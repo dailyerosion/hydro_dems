@@ -492,7 +492,8 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
         log.info('log file is ' + logName)
         log.debug('starting raster copy')
     ## Copy the Pitfilled and Punched DEMs to the workspace (not needed, just better for display than TIFFs)
-        pitFilledDEM = Raster(arcpy.CopyRaster_management(fillTif, opj(sgdb, os.path.splitext(os.path.basename(fillTif))[0])))
+        pf_sgdb_copy = arcpy.CopyRaster_management(fillTif, opj(sgdb, os.path.splitext(os.path.basename(fillTif))[0]))
+        pitFilledDEM = Raster(pf_sgdb_copy)
         arcpy.env.extent = pitFilledDEM.extent
 
         bestestDEM = pitFilledDEM
@@ -537,6 +538,9 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             breaks_rivers_raster = arcpy.PolygonToRaster_conversion(breaks_rivers_result, count_field, opj(sgdb, 'breaks_rivers2'))
             breaks_list_fc.append(breaks_rivers_result)
             breaks_rivers_thin = Thin(breaks_rivers_raster)
+            incised_rivers = pitFilledDEM - breaks_rivers_thin
+            incised_rivers.save(opj(sgdb, "incised_rivers"))
+            pitFilledDEM = incised_rivers
         if int(arcpy.GetCount_management(breaks_lakes_path)[0]) > 0:#arcpy.Exists(breaks_lakes_path):#breaks_lakes is not None:
             df.tryAddField(breaks_lakes_result, count_field, 'LONG')
             arcpy.CalculateField_management(breaks_lakes_result, count_field, 9999, 'PYTHON3')
@@ -613,14 +617,6 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                     ndCleanRegions = ndRegions
 
                     arcpy.CopyRaster_management(ndCleanRegions, bigNoDataAreas)
-
-                    
-                    # pitFilledDEM_fd = FlowDirection(pitFilledDEM)
-                    # pitFilledDEM_basins = Basin(pitFilledDEM_fd)
-                    # pf_basins_rtp = arcpy.conversion.RasterToPolygon(pitFilledDEM_basins, opj(sgdb, 'pf_basins'), 'NO_SIMPLIFY')
-                    # initialWs = pitFilledDEM_basins
-                    # basin_min = ZonalStatistics(pitFilledDEM_basins, 'Value', pitFilledDEM, 'MINIMUM')
-                    # deepest_cells_el = Con(basin_min == pitFilledDEM, pitFilledDEM)
                     
                     rDepth, MaxDepth, fillPrevLvl = df.findMaxDepth(pitFilledDEM)
 
@@ -646,166 +642,166 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
                 osm_water_only_polys = arcpy.Select_analysis('water_only_no_lakes', 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
 
-                # eliminate duplicate OSM_ids
-                if df.testForZero(osm_water_only_polys):
-                    water_to_flatten_list = []
+    #             # eliminate duplicate OSM_ids
+    #             if df.testForZero(osm_water_only_polys):
+    #                 water_to_flatten_list = []
                     
-                    water_only_shrink = arcpy.analysis.Buffer(osm_water_only_polys, buffer_distance_or_field = '-200 METERS')
-                    water_only_shrink = arcpy.analysis.Buffer(osm_water_only_polys, buffer_distance_or_field = '-200 METERS')
-                    # test to see if there are big water areas from OSM, use these
-                    if df.testForZero(water_only_shrink):
-                        f = []
-                        with arcpy.da.SearchCursor(water_only_shrink, [water_only_desc['OIDFieldName'], 'osm_id'], sql_clause = ('DISTINCT osm_id', None)) as scur:
-                            for srow in scur:
-                                f.append(srow[1])
-                        # c = df.getFrsAsList(water_only_polys, 'osm_id', '')
-                        # big_water = df.selectByList(f, water_only_desc['OIDFieldName'], water5K, 'big_water_5k', '_0', inm)
-                        big_water = df.selectByList(f, 'osm_id', water5K, 'big_water_5k', '_0', 'in_memory\\')#inm)
+    #                 water_only_shrink = arcpy.analysis.Buffer(osm_water_only_polys, buffer_distance_or_field = '-200 METERS')
+    #                 water_only_shrink = arcpy.analysis.Buffer(osm_water_only_polys, buffer_distance_or_field = '-200 METERS')
+    #                 # test to see if there are big water areas from OSM, use these
+    #                 if df.testForZero(water_only_shrink):
+    #                     f = []
+    #                     with arcpy.da.SearchCursor(water_only_shrink, [water_only_desc['OIDFieldName'], 'osm_id'], sql_clause = ('DISTINCT osm_id', None)) as scur:
+    #                         for srow in scur:
+    #                             f.append(srow[1])
+    #                     # c = df.getFrsAsList(water_only_polys, 'osm_id', '')
+    #                     # big_water = df.selectByList(f, water_only_desc['OIDFieldName'], water5K, 'big_water_5k', '_0', inm)
+    #                     big_water = df.selectByList(f, 'osm_id', water5K, 'big_water_5k', '_0', 'in_memory\\')#inm)
 
-                        # find 'large' lakes/reservoirs that we will flatten
-                        water_only_polys5K = arcpy.analysis.Select(big_water, 'just_water5K', "fclass = 'water' OR fclass = 'reservoir'")
+    #                     # find 'large' lakes/reservoirs that we will flatten
+    #                     water_only_polys5K = arcpy.analysis.Select(big_water, 'just_water5K', "fclass = 'water' OR fclass = 'reservoir'")
                         
-                        # if df.testForZero(water_only_shrink200):
-                            # interior_water = arcpy.conversion.PolygonToRaster(water_only_shrink200_clip, water_only_desc['OIDFieldName'])
-                            # b = [a[0] for a in arcpy.da.SearchCursor(water_only_polys, water_only_desc['OIDFieldName'])]
-                            # water_only_shrink200_clip = arcpy.Clip_analysis(d, buf_5km)
-                        water_only5K_shrink200 = arcpy.analysis.Buffer(water_only_polys5K, buffer_distance_or_field = '-200 METERS')
-                            # int_dif = Raster(int1rMaxFile) - Raster(int1rMinFile)
-                        #     edge_water = 
-                        # use edge detection from int1rMaxFile to find waterline break
-                        water_only_raster = arcpy.conversion.PolygonToRaster(water_only5K_shrink200, water_only_desc['OIDFieldName'])
-                        # water_only_shrink_std = ZonalStatistics(water_only_raster, 'Value', pitFilledDEM, 'STD')
-                        # water_only_shrink_rdepth = ZonalStatistics(water_only_raster, 'Value', rDepth, 'MEAN')
-                        water_only_count = Con(water_only_raster, class2Count0Ws)
-                        water_only_countTF = Con(water_only_count > 0, 1, 0)
-                        try:
-                            # water_only_int = Con(water_only_raster, int1rMaxFile)
+    #                     # if df.testForZero(water_only_shrink200):
+    #                         # interior_water = arcpy.conversion.PolygonToRaster(water_only_shrink200_clip, water_only_desc['OIDFieldName'])
+    #                         # b = [a[0] for a in arcpy.da.SearchCursor(water_only_polys, water_only_desc['OIDFieldName'])]
+    #                         # water_only_shrink200_clip = arcpy.Clip_analysis(d, buf_5km)
+    #                     water_only5K_shrink200 = arcpy.analysis.Buffer(water_only_polys5K, buffer_distance_or_field = '-200 METERS')
+    #                         # int_dif = Raster(int1rMaxFile) - Raster(int1rMinFile)
+    #                     #     edge_water = 
+    #                     # use edge detection from int1rMaxFile to find waterline break
+    #                     water_only_raster = arcpy.conversion.PolygonToRaster(water_only5K_shrink200, water_only_desc['OIDFieldName'])
+    #                     water_only_count = Con(water_only_raster, class2Count0Ws)
+    #                     water_only_countTF = Con(water_only_count > 0, 1, 0)
+    #                     try:
+    #                         # water_only_int = Con(water_only_raster, int1rMaxFile)
 
-                            # redo the NoData zones in the big water area, use focal stats to remove 'rogue' returns'
-                            # count_width = 5
-                            # fs5_cnt_sum = FocalStatistics(class2Count0Ws, NbrRectangle(count_width, count_width), 'SUM')
-                            # fs5_cnt_voids = Con(fs5_cnt_sum < (0.2*count_width**2), 0, class2Count0Ws)
-                            # fs5_cnt0 = Con(fs5_cnt_voids == 0, 1)
+    #                         # redo the NoData zones in the big water area, use focal stats to remove 'rogue' returns'
+    #                         # count_width = 5
+    #                         # fs5_cnt_sum = FocalStatistics(class2Count0Ws, NbrRectangle(count_width, count_width), 'SUM')
+    #                         # fs5_cnt_voids = Con(fs5_cnt_sum < (0.2*count_width**2), 0, class2Count0Ws)
+    #                         # fs5_cnt0 = Con(fs5_cnt_voids == 0, 1)
 
-                            # shrinkAndExpand = 1
-                            # shrinkBigWater = Shrink(fs5_cnt0, shrinkAndExpand, 1)
-                            # expandBigWater = Expand(shrinkBigWater, shrinkAndExpand, 1)
+    #                         # shrinkAndExpand = 1
+    #                         # shrinkBigWater = Shrink(fs5_cnt0, shrinkAndExpand, 1)
+    #                         # expandBigWater = Expand(shrinkBigWater, shrinkAndExpand, 1)
 
-                            # rg_fs5_cnt0 = RegionGroup(expandBigWater, 'EIGHT')
-                            # partial_cnt0_rg = Con(water_only_raster, expandBigWater)
-                            # full_cnt0_big_water = df.fullZoneByZs(partial_cnt0_rg, expandBigWater)#rg_fs5_cnt0)
+    #                         # rg_fs5_cnt0 = RegionGroup(expandBigWater, 'EIGHT')
+    #                         # partial_cnt0_rg = Con(water_only_raster, expandBigWater)
+    #                         # full_cnt0_big_water = df.fullZoneByZs(partial_cnt0_rg, expandBigWater)#rg_fs5_cnt0)
 
-                            # based on an analysis of OSM water and wetland polygons on HUC102500091002, this separates water from non-water well
-                            water_to_flatten_osm = Con(water_only_countTF.mean > 0.4, water_only_raster)
-                            # water_to_flatten_osm.save('flat_osm')
+    #                         # based on an analysis of OSM water and wetland polygons on HUC102500091002, this separates water from non-water well
+    #                         water_to_flatten_osm = Con(water_only_countTF.mean > 0.4, water_only_raster)
+    #                         # water_to_flatten_osm.save('flat_osm')
 
-                            partial_nd_osm = Con(water_to_flatten_osm, ndCleanNotConnectedPre)
-                            full_nd_osm = df.fullZoneByZs(partial_nd_osm, ndCleanNotConnectedPre)
+    #                         partial_nd_osm = Con(water_to_flatten_osm, ndCleanNotConnectedPre)
+    #                         full_nd_osm = df.fullZoneByZs(partial_nd_osm, ndCleanNotConnectedPre)
 
-                            water_to_flatten_max_value = int(ndCleanNotConnectedPre.maximum + 1)
-                            cell_stat_nd = CellStatistics([full_nd_osm, water_to_flatten_osm], 'MAXIMUM')
-                            water_to_flatten_osm_value = Con(cell_stat_nd, water_to_flatten_max_value)
-                            water_to_flatten_osm_value.save('flat_osm')
-                            water_to_flatten_list.append(water_to_flatten_osm_value)
+    #                         water_to_flatten_max_value = int(ndCleanNotConnectedPre.maximum + 1)
+    #                         cell_stat_nd = CellStatistics([full_nd_osm, water_to_flatten_osm], 'MAXIMUM')
+    #                         water_to_flatten_osm_value = Con(cell_stat_nd, water_to_flatten_max_value)
+    #                         water_to_flatten_osm_value.save('flat_osm')
+    #                         water_to_flatten_list.append(water_to_flatten_osm_value)
 
-                            intRaster = Raster(int1rMaxFile)
-                            high_int = intRaster < 32
-                            low_int = intRaster > 248
-                            low_high_int = low_int | high_int
+    #                         intRaster = Raster(int1rMaxFile)
+    #                         high_int = intRaster < 32
+    #                         low_int = intRaster > 248
+    #                         low_high_int = low_int | high_int
 
-                            small_nd = Con(IsNull(water_to_flatten_osm_value), ndCleanNotConnectedPre)
+    #                         small_nd = Con(IsNull(water_to_flatten_osm_value), ndCleanNotConnectedPre)
 
-                            # use these regions to aggregate the original basins. Analyze the edge elevations
-                            # lagoons should have fairly even edge elevations all the way around, unlike other basins
-                            # edge_shrunk = 
+    #                         # use these regions to aggregate the original basins. Analyze the edge elevations
+    #                         # lagoons should have fairly even edge elevations all the way around, unlike other basins
+    #                         # edge_shrunk = 
 
-                        #     water_only_polys_not_large = df.antiSelectByList(f, water_only_desc['OIDFieldName'], water, 'little_water_5k', '_0', inm)
-                        except:
-                            small_nd = ndCleanNotConnectedPre
+    #                     #     water_only_polys_not_large = df.antiSelectByList(f, water_only_desc['OIDFieldName'], water, 'little_water_5k', '_0', inm)
+    #                     except:
+    #                         small_nd = ndCleanNotConnectedPre
 
-                    else:
-                        small_nd = ndCleanNotConnectedPre
-                    #     water_only_polys_not_large = arcpy.CopyFeatures_management(water_only_polys)
+    #                 else:
+    #                     small_nd = ndCleanNotConnectedPre
+    #                 #     water_only_polys_not_large = arcpy.CopyFeatures_management(water_only_polys)
 
-                    log.debug('analyzing for small voids/open water areas')
-                    # maxNdTh = ZonalStatistics(small_nd, 'VALUE', ndThickness, 'MAXIMUM')
-                    #refine ndCleanNotConnected by curvature, intensity
-                    ## if high max thickness and mostly flooded to flow, keep
-                    pondFillCrit = 0.8
-                    rDepthPos = ExtractByAttributes(rDepth, 'VALUE > 0')
-                    rDepthPosAs1 = Con(rDepthPos, 1)
-                    # rDepthPosExpand = Expand(rDepthPos, 7, 1)
-                    # ptlPonds = Con(maxNdTh > proc_size*2.5, Con(rDepthPosExpand, small_nd))
+    #                 log.debug('analyzing for small voids/open water areas')
+    #                 # maxNdTh = ZonalStatistics(small_nd, 'VALUE', ndThickness, 'MAXIMUM')
+    #                 #refine ndCleanNotConnected by curvature, intensity
+    #                 ## if high max thickness and mostly flooded to flow, keep
+    #                 pondFillCrit = 0.8
+    #                 rDepthPos = ExtractByAttributes(rDepth, 'VALUE > 0')
+    #                 rDepthPosAs1 = Con(rDepthPos, 1)
+    #                 # rDepthPosExpand = Expand(rDepthPos, 7, 1)
+    #                 # ptlPonds = Con(maxNdTh > proc_size*2.5, Con(rDepthPosExpand, small_nd))
 
-                    # if df.testForZero(ptlPonds):
-                        # pondCountRatio = Lookup(ptlPonds, 'COUNT')*1.0/Lookup(small_nd, 'COUNT')
-                        # ponds2Flatten = Con(pondCountRatio > pondFillCrit, small_nd)#ndCleanNotConnectedPre)
-                        # ponds2FlattenAs1 = Con(ponds2Flatten, 1)
-                        # pondsShrink = smoothByShrink(ponds2FlattenAs1, 2, 1)
-                        # pondsShrinkTF = IsNull(pondsShrink)
-                        # rgPondsShrinkTF = RegionGroup(pondsShrinkTF, 'EIGHT')
-                        # pondsShrink_no_small_voids = Con(rgPondsShrinkTF, 1, '', 'LINK = 0 or (LINK = 1 AND Count < 100)')
-                        # pondsShrinkRg = RegionGroup(pondsShrink_no_small_voids, 'EIGHT')
-    ####                    pondsShrinkRg = RegionGroup(pondsShrink, 'EIGHT')
-                        # log.debug('pondsShrinkRg here! at ' + time.asctime())
+    #                 # if df.testForZero(ptlPonds):
+    #                     # pondCountRatio = Lookup(ptlPonds, 'COUNT')*1.0/Lookup(small_nd, 'COUNT')
+    #                     # ponds2Flatten = Con(pondCountRatio > pondFillCrit, small_nd)#ndCleanNotConnectedPre)
+    #                     # ponds2FlattenAs1 = Con(ponds2Flatten, 1)
+    #                     # pondsShrink = smoothByShrink(ponds2FlattenAs1, 2, 1)
+    #                     # pondsShrinkTF = IsNull(pondsShrink)
+    #                     # rgPondsShrinkTF = RegionGroup(pondsShrinkTF, 'EIGHT')
+    #                     # pondsShrink_no_small_voids = Con(rgPondsShrinkTF, 1, '', 'LINK = 0 or (LINK = 1 AND Count < 100)')
+    #                     # pondsShrinkRg = RegionGroup(pondsShrink_no_small_voids, 'EIGHT')
+    # ####                    pondsShrinkRg = RegionGroup(pondsShrink, 'EIGHT')
+    #                     # log.debug('pondsShrinkRg here! at ' + time.asctime())
 
-                hag = firstReturnMaxFile - pitFilledDEM
-                # ndCleanNotConnected = CellStatistics([ndCleanNotConnectedPre, water_to_flatten], 'MAXIMUM')
-                if len(water_to_flatten_list) > 0:
-                    water_to_flatten_rg = CellStatistics(water_to_flatten_list, 'MAXIMUM')
+    #             hag = firstReturnMaxFile - pitFilledDEM
+    #             # ndCleanNotConnected = CellStatistics([ndCleanNotConnectedPre, water_to_flatten], 'MAXIMUM')
+    #             if len(water_to_flatten_list) > 0:
+    #                 water_to_flatten_rg = CellStatistics(water_to_flatten_list, 'MAXIMUM')
 
-                    ponds2smoothRg = water_to_flatten_rg
+    #                 ponds2smoothRg = water_to_flatten_rg
 
-                    if ponds2smoothRg is not False:
-                        try:
-                            # remove ponds that are actually tall buildings in a low spot
-                            ponds_hag = ZonalStatistics(ponds2smoothRg, 'Value', hag, 'MEAN')
-                            hag0 = Con(IsNull(hag), 0, hag)
-                            ponds_hag0 = ZonalStatistics(ponds2smoothRg, 'Value', hag0, 'MEAN')
-                            # threshold at 200 cm
-                            hag0_threshold = 200
-                            ponds2keep = Con(ponds_hag0 < hag0_threshold, ponds2smoothRg)
+    #                 if ponds2smoothRg is not False:
+    #                     try:
+    #                         # remove ponds that are actually tall buildings in a low spot
+    #                         ponds_hag = ZonalStatistics(ponds2smoothRg, 'Value', hag, 'MEAN')
+    #                         hag0 = Con(IsNull(hag), 0, hag)
+    #                         ponds_hag0 = ZonalStatistics(ponds2smoothRg, 'Value', hag0, 'MEAN')
+    #                         # threshold at 200 cm
+    #                         hag0_threshold = 200
+    #                         ponds2keep = Con(ponds_hag0 < hag0_threshold, ponds2smoothRg)
 
-                            # int2keep = Con(hag < hag0_threshold, low_high_int)
-                            # int1rPlus1 = intRaster + 1
-                        except:
-                            ponds2keep = ponds2smoothRg
+    #                         # int2keep = Con(hag < hag0_threshold, low_high_int)
+    #                         # int1rPlus1 = intRaster + 1
+    #                     except:
+    #                         ponds2keep = ponds2smoothRg
 
-                        if ponds2keep.maximum is not None:
+    #                     if ponds2keep.maximum is not None:
 
-                            ponds2FlattenPoly = arcpy.RasterToPolygon_conversion(ponds2keep, opj(sgdb, 'ponds_2_flatten'))
+    #                         ponds2FlattenPoly = arcpy.RasterToPolygon_conversion(ponds2keep, opj(sgdb, 'ponds_2_flatten'))
 
-                            # get a good estimate of the actual pond elevation 
-                            flat_fs5_range_el = FocalStatistics(flatterRiverDEM, NbrRectangle(5,5), 'RANGE')
-                            stability_threshold = 100
-                            stable_flatterRiver = Con(flat_fs5_range_el < stability_threshold, flatterRiverDEM)
-                            minPondEl = ZonalStatistics(ponds2keep, 'VALUE', stable_flatterRiver, 'MINIMUM')#pitFilledDEM, 'MINIMUM')
-                            majPondEl = ZonalStatistics(ponds2keep, 'VALUE', stable_flatterRiver, 'MAJORITY')#pitFilledDEM, 'MAJORITY')
-                            # let's go with minimum plus 50% of the way to the majority
-                            bestPondEl = Int(minPondEl + 0.5*(majPondEl-minPondEl))
+    #                         # get a good estimate of the actual pond elevation 
+    #                         flat_fs5_range_el = FocalStatistics(flatterRiverDEM, NbrRectangle(5,5), 'RANGE')
+    #                         stability_threshold = 100
+    #                         stable_flatterRiver = Con(flat_fs5_range_el < stability_threshold, flatterRiverDEM)
+    #                         minPondEl = ZonalStatistics(ponds2keep, 'VALUE', stable_flatterRiver, 'MINIMUM')
+    #                         majPondEl = ZonalStatistics(ponds2keep, 'VALUE', stable_flatterRiver, 'MAJORITY')
+    #                         # let's go with minimum plus 50% of the way to the majority
+    #                         bestPondEl = Int(minPondEl + 0.5*(majPondEl-minPondEl))
 
-                            # we don't want the ponds to be completely flat or Flow Direction goes nuts
-                            fstBestPondEl = FocalStatistics(bestPondEl, circle3Nbr, 'MAXIMUM')
-                            fstBestPondElPlus1 = fstBestPondEl + 1
-                            flatPondDemWithPits = Con(IsNull(bestPondEl), flatterRiverDEM, bestPondEl)
+    #                         # we don't want the ponds to be completely flat or Flow Direction goes nuts
+    #                         fstBestPondEl = FocalStatistics(bestPondEl, circle3Nbr, 'MAXIMUM')
+    #                         fstBestPondElPlus1 = fstBestPondEl + 1
+    #                         flatPondDemWithPits = Con(IsNull(bestPondEl), flatterRiverDEM, bestPondEl)
 
-                            pondElLE_FstBest = flatPondDemWithPits <= fstBestPondEl
-                            pondElAndPlus1 = Con(pondElLE_FstBest == 1, fstBestPondElPlus1, flatPondDemWithPits)
-                            flatPondDEM = Con(IsNull(pondElAndPlus1), flatterRiverDEM, pondElAndPlus1)
-                            flatPondDemFd = FlowDirection(flatPondDEM)
-                            flatPondDemBasins = Basin(flatPondDemFd)
-                            fp_basins_rtp = arcpy.conversion.RasterToPolygon(flatPondDemBasins, opj(sgdb, 'flat_ponds_basins'), 'NO_SIMPLIFY')
+    #                         pondElLE_FstBest = flatPondDemWithPits <= fstBestPondEl
+    #                         pondElAndPlus1 = Con(pondElLE_FstBest == 1, fstBestPondElPlus1, flatPondDemWithPits)
+    #                         flatPondDEM = Con(IsNull(pondElAndPlus1), flatterRiverDEM, pondElAndPlus1)
+    #                         flatPondDemFd = FlowDirection(flatPondDEM)
+    #                         flatPondDemBasins = Basin(flatPondDemFd)
+    #                         fp_basins_rtp = arcpy.conversion.RasterToPolygon(flatPondDemBasins, opj(sgdb, 'flat_ponds_basins'), 'NO_SIMPLIFY')
 
-                            ndFixedList.append(ponds2keep)#Flatten)
-                            log.debug(str(ndFixedList))
-                            log.debug('past ndFixedList')
+    #                         ndFixedList.append(ponds2keep)#Flatten)
+    #                         log.debug(str(ndFixedList))
+    #                         log.debug('past ndFixedList')
 
-                        else:
-                            flatPondDEM = flatterRiverDEM
-                    else:
-                        flatPondDEM = flatterRiverDEM
-                else:
-                    flatPondDEM = flatterRiverDEM
+                #         else:
+                #             flatPondDEM = flatterRiverDEM
+                #     else:
+                #         flatPondDEM = flatterRiverDEM
+                # else:
+                #     flatPondDEM = flatterRiverDEM
+
+                flatPondDEM = flatterRiverDEM
 
 
         ####----------------------------------------------------------------------------
@@ -898,6 +894,13 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 little_near_big_is_null = IsNull(little_near_big)
                 little_near_big_is_null.save(opj(sgdb, 'lnb'))
                 little_near_big_1s = little_near_big_is_null < 1
+
+                # remove void areas from USGS 3DEP lake polygons, these are likely real water areas
+
+                # remove void areas from OSM waterbody and reservoir polygons, these are likely real water areas
+
+                # flatten and incise the USGS 3DEP river using Thin to drop the elevation along centerline 1 cm
+
 
 
 
@@ -1145,45 +1148,45 @@ class msgStub:
         arcpy.AddWarningMessage(text)
 
 
-#----------------------------------------------------------------------
-if __name__ == "__main__":
-##if True:
+# #----------------------------------------------------------------------
+# if __name__ == "__main__":
+# ##if True:
 
-    if len(sys.argv) == 1:
-        arcpy.AddMessage("Whoo, hoo! Running from Python Window!")
-        cleanup = False
+#     if len(sys.argv) == 1:
+#         arcpy.AddMessage("Whoo, hoo! Running from Python Window!")
+#         cleanup = False
 
-        parameters =     ["C:/Program Files/ArcGIS/Pro/bin/Python/envs/arcgispro-py3/pythonw.exe",
-        "C:/Github/hydro_dems/cmd_flattener_DEM.pyt",
-        "E:/DEP_Checkout/LiDAR_Current/elev_TLib_mnmx18/07080105/et_1m_070801050202.tif",
-        "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/be_min_1m_070801050202.tif",
-        "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/ar_min_1m_070801050202.tif",
-        "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/fr_max_1m_070801050202.tif",
-        "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_be_1m_070801050202.tif",
-        "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_fr_1m_070801050202.tif",
-        "E:/DEP_Checkout/LiDAR_Current/int_Lib/07080105/fr_int_min_1m_070801050202.tif",
-        "M:/DEP/Man_Data_ACPF/dep_ACPF2024/07080105/idepACPF070801050202.gdb/buf070801050202",
-        "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/roads_merge",
-        "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/waterways",
-        "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/water",
-        "E:/DEP_Proc/DEMProc/LAS_dem2013_2m_070801050202/scratch.gdb/Inland_Ponds_Lakes",
-        "E:/DEP_Proc/DEMProc/LAS_dem2013_2m_070801050202/scratch.gdb/Inland_Streams_Rivers",
-        "E:/DEP_Proc/DEMProc/Void_dem2013_1m_070801050202",
-        "E:/DEP_Checkout/LiDAR_Current/elev_VLib_mnmx18/07080105/ev_1m_070801050202.tif",
-        "E:/DEP_Checkout/LiDAR_Current/voids_Lib_mnmx18/07080105/bigvds_1m_070801050202.tif",
-        "E:/DEP_Checkout/LiDAR_Current/voids_Lib_mnmx18/07080105/medvds_1m_070801050202.tif",
-        "E:/DEP_Proc/Logs/cmd_flattener_DEM_main_070801050202_2026_12_07_12_09_01.txt"]
-        for i in parameters[2:]:
-            sys.argv.append(i)
-    else:
-        arcpy.AddMessage("Whoo, hoo! Command-line enabled!")
-        # DO NOT clean up the folder after done processing - matcher needs this data
-        cleanup = False
+#         parameters =     ["C:/Program Files/ArcGIS/Pro/bin/Python/envs/arcgispro-py3/pythonw.exe",
+#         "C:/Github/hydro_dems/cmd_flattener_DEM.pyt",
+#         "E:/DEP_Checkout/LiDAR_Current/elev_TLib_mnmx18/07080105/et_1m_070801050202.tif",
+#         "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/be_min_1m_070801050202.tif",
+#         "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/ar_min_1m_070801050202.tif",
+#         "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/fr_max_1m_070801050202.tif",
+#         "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_be_1m_070801050202.tif",
+#         "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_fr_1m_070801050202.tif",
+#         "E:/DEP_Checkout/LiDAR_Current/int_Lib/07080105/fr_int_min_1m_070801050202.tif",
+#         "M:/DEP/Man_Data_ACPF/dep_ACPF2024/07080105/idepACPF070801050202.gdb/buf070801050202",
+#         "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/roads_merge",
+#         "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/waterways",
+#         "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/water",
+#         "E:/DEP_Proc/DEMProc/LAS_dem2013_2m_070801050202/scratch.gdb/Inland_Ponds_Lakes",
+#         "E:/DEP_Proc/DEMProc/LAS_dem2013_2m_070801050202/scratch.gdb/Inland_Streams_Rivers",
+#         "E:/DEP_Proc/DEMProc/Void_dem2013_1m_070801050202",
+#         "E:/DEP_Checkout/LiDAR_Current/elev_VLib_mnmx18/07080105/ev_1m_070801050202.tif",
+#         "E:/DEP_Checkout/LiDAR_Current/voids_Lib_mnmx18/07080105/bigvds_1m_070801050202.tif",
+#         "E:/DEP_Checkout/LiDAR_Current/voids_Lib_mnmx18/07080105/medvds_1m_070801050202.tif",
+#         "E:/DEP_Proc/Logs/cmd_flattener_DEM_main_070801050202_2026_12_07_12_09_01.txt"]
+#         for i in parameters[2:]:
+#             sys.argv.append(i)
+#     else:
+#         arcpy.AddMessage("Whoo, hoo! Command-line enabled!")
+#         # DO NOT clean up the folder after done processing - matcher needs this data
+#         cleanup = False
 
-    messages = msgStub()
+#     messages = msgStub()
 
-    # input_dem, output_dem, plib_metadata, depressions_fc, depth_threshold, area_threshold, procDir = [i for i in sys.argv[1:]]
-    fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName = [i for i in sys.argv[1:]]
+#     # input_dem, output_dem, plib_metadata, depressions_fc, depth_threshold, area_threshold, procDir = [i for i in sys.argv[1:]]
+#     fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName = [i for i in sys.argv[1:]]
 
-    doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages)
-    arcpy.AddMessage("Back from doing!")
+#     doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages)
+#     arcpy.AddMessage("Back from doing!")
