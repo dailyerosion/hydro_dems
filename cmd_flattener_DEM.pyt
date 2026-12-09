@@ -506,23 +506,20 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
     ## Create a layer of WBD boundary to buffer and clip datasets with
         # huc12Lyr = arcpy.MakeFeatureLayer_management(huc12Fc, 'HUC12FCLayer', '"HUC12" = \'' + huc12 + "'")
         # bnd = arcpy.CopyFeatures_management(huc12Lyr, opj(gdb, "bnd_" + huc12))
-        Clip = arcpy.CopyFeatures_management(buf_bnd, opj(sgdb, 'buf_' + huc12 + '_1km'))#, '1000 METER')
+        buf_1km = arcpy.CopyFeatures_management(buf_bnd, opj(sgdb, 'buf_' + huc12 + '_1km'))#, '1000 METER')
         # buffer buffered boundary another 4km
-        Clip5K = arcpy.Buffer_analysis(Clip, opj(sgdb, 'buf_' + huc12 + '_5km'), '4000 METER')
+        buf_5km = arcpy.Buffer_analysis(buf_1km, opj(sgdb, 'buf_' + huc12 + '_5km'), '4000 METER')
 
-        # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
-        water = arcpy.Clip_analysis(input_water, Clip, opj(sgdb, 'water'))
-        water5K = arcpy.Clip_analysis(input_water, Clip5K, opj(sgdb, 'water5K'))
         breaks_rivers_path = opj(sgdb, 'breaks_rivers')
         if breaks_rivers is not None:
             if arcpy.Exists(breaks_rivers):
                 if int(arcpy.GetCount_management(breaks_rivers)[0]) > 0:
-                    breaks_rivers_result = arcpy.Clip_analysis(breaks_rivers, Clip, breaks_rivers_path)
+                    breaks_rivers_result = arcpy.Clip_analysis(breaks_rivers, buf_1km.getOutput(0), breaks_rivers_path)
         breaks_lakes_path = opj(sgdb, 'breaks_lakes')
         if breaks_lakes is not None:
             if arcpy.Exists(breaks_lakes):
                 if int(arcpy.GetCount_management(breaks_lakes)[0]) > 0:
-                    breaks_lakes_result = arcpy.Clip_analysis(breaks_lakes, Clip, breaks_lakes_path)
+                    breaks_lakes_result = arcpy.Clip_analysis(breaks_lakes, buf_1km.getOutput(0), breaks_lakes_path)
         else:
             breaks = None
 
@@ -534,13 +531,13 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
         # if breaks_rivers exist, code those to return count 9999
         breaks_list_fc = []
         count_field = 'COUNT_CODE'
-        if arcpy.Exists(breaks_rivers_path):#breaks_rivers is not None:
+        if int(arcpy.GetCount_management(breaks_rivers_path)[0]) > 0:#arcpy.Exists(breaks_rivers_path):#breaks_rivers is not None:
             df.tryAddField(breaks_rivers_result, count_field, 'LONG')
             arcpy.CalculateField_management(breaks_rivers_result, count_field, 9999, 'PYTHON3')
             breaks_rivers_raster = arcpy.PolygonToRaster_conversion(breaks_rivers_result, count_field, opj(sgdb, 'breaks_rivers2'))
             breaks_list_fc.append(breaks_rivers_result)
             breaks_rivers_thin = Thin(breaks_rivers_raster)
-        if arcpy.Exists(breaks_lakes_path):#breaks_lakes is not None:
+        if int(arcpy.GetCount_management(breaks_lakes_path)[0]) > 0:#arcpy.Exists(breaks_lakes_path):#breaks_lakes is not None:
             df.tryAddField(breaks_lakes_result, count_field, 'LONG')
             arcpy.CalculateField_management(breaks_lakes_result, count_field, 9999, 'PYTHON3')
             breaks_lakes_raster = arcpy.PolygonToRaster_conversion(breaks_lakes_result, count_field, opj(sgdb, 'breaks_lakes2'))
@@ -560,7 +557,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
         if arcpy.Exists(cntBeTif) == True:
             log.debug('found count raster: ' + cntBeTif)
             class2CountRaw = Raster(cntBeTif)
-            class2Count0WsPreBreaks = ExtractByMask(Con(IsNull(class2CountRaw), 0, class2CountRaw), Clip)
+            class2Count0WsPreBreaks = ExtractByMask(Con(IsNull(class2CountRaw), 0, class2CountRaw), buf_1km)
             if breaks_all_rtp is not None:
                 class2Count0Ws = class2Count0WsPreBreaks + breaks_9999
             else:
@@ -568,7 +565,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             class2Count0Ws.save(opj(voidProc, "cntbe" + str(int(proc_size)) + "m0"))
 
             firstCountRaw = Raster(cnt1rTif)
-            firstCount0Ws = ExtractByMask(Con(IsNull(firstCountRaw), 0, firstCountRaw), Clip)
+            firstCount0Ws = ExtractByMask(Con(IsNull(firstCountRaw), 0, firstCountRaw), buf_1km)
             firstCount0Ws.save(opj(voidProc, "cnt1r" + str(int(proc_size)) + "m0"))
 
             cntRatio = 0.9
@@ -635,6 +632,10 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 flatterRiverDEM = pitFilledDEM
 
                 # test the OSM water polygons to see if they contained water and need to be flattened
+                # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
+                water = arcpy.Clip_analysis(input_water, buf_1km, opj(sgdb, 'water'))
+                water5K = arcpy.Clip_analysis(input_water, buf_5km, opj(sgdb, 'water5K'))
+
                 water_only_polys_draft = arcpy.analysis.Select(water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
                 df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
                 arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
@@ -667,7 +668,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                         # if df.testForZero(water_only_shrink200):
                             # interior_water = arcpy.conversion.PolygonToRaster(water_only_shrink200_clip, water_only_desc['OIDFieldName'])
                             # b = [a[0] for a in arcpy.da.SearchCursor(water_only_polys, water_only_desc['OIDFieldName'])]
-                            # water_only_shrink200_clip = arcpy.Clip_analysis(d, Clip5K)
+                            # water_only_shrink200_clip = arcpy.Clip_analysis(d, buf_5km)
                         water_only5K_shrink200 = arcpy.analysis.Buffer(water_only_polys5K, buffer_distance_or_field = '-200 METERS')
                             # int_dif = Raster(int1rMaxFile) - Raster(int1rMinFile)
                         #     edge_water = 
