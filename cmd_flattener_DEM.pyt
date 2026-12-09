@@ -1145,46 +1145,45 @@ class msgStub:
         arcpy.AddWarningMessage(text)
 
 
-# #----------------------------------------------------------------------
-# if __name__ == "__main__":
-# ##if True:
+#----------------------------------------------------------------------
+if __name__ == "__main__":
+##if True:
 
-#     if len(sys.argv) == 1:
-#         arcpy.AddMessage("Whoo, hoo! Running from Python Window!")
-#         cleanup = False
+    if len(sys.argv) == 1:
+        arcpy.AddMessage("Whoo, hoo! Running from Python Window!")
+        cleanup = False
 
-#         parameters =     ["C:/Program Files/ArcGIS/Pro/bin/Python/envs/arcgispro-py3/pythonw.exe",
-#     "C:/Github/hydro_dems/cmd_flattener_DEM.pyt",
-#     "E:/DEP_Checkout/LiDAR_Current/elev_TLib_mnmx18/07080105/et_1m_070801050202.tif",
-#     "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/be_min_1m_070801050202.tif",
-#     "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/ar_min_1m_070801050202.tif",
-#     "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/fr_max_1m_070801050202.tif",
-#     "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_be_1m_070801050202.tif",
-#     "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_fr_1m_070801050202.tif",
-#     "E:/DEP_Checkout/LiDAR_Current/int_Lib/07080105/fr_int_min_1m_070801050202.tif",
-#     "M:/DEP/Man_Data_ACPF/dep_ACPF2024/07080105/idepACPF070801050202.gdb/buf070801050202",
-#     "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/roads_merge",
-#     "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/waterways",
-#     "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/water",
-#     "E:/DEP_Proc/DEMProc/LAS_dem2013_2m_070801050202/scratch.gdb/Inland_Ponds_Lakes",
-#     "E:/DEP_Proc/DEMProc/LAS_dem2013_2m_070801050202/scratch.gdb/Inland_Streams_Rivers",
-#     "E:/DEP_Proc/DEMProc/Void_dem2013_1m_070801050202",
-#     "E:/DEP_Checkout/LiDAR_Current/elev_VLib_mnmx18/07080105/ev_1m_070801050202.tif",
-#     "E:/DEP_Checkout/LiDAR_Current/voids_Lib_mnmx18/07080105/bigvds_1m_070801050202.tif",
-#     "E:/DEP_Checkout/LiDAR_Current/voids_Lib_mnmx18/07080105/medvds_1m_070801050202.tif",
-#     "E:/DEP_Proc/Logs/cmd_flattener_DEM_main_070801050202_2026_12_07_12_09_01.txt"]
+        parameters =     ["C:/Program Files/ArcGIS/Pro/bin/Python/envs/arcgispro-py3/pythonw.exe",
+        "C:/Github/hydro_dems/cmd_flattener_DEM.pyt",
+        "E:/DEP_Checkout/LiDAR_Current/elev_TLib_mnmx18/07080105/et_1m_070801050202.tif",
+        "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/be_min_1m_070801050202.tif",
+        "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/ar_min_1m_070801050202.tif",
+        "E:/DEP_Checkout/LiDAR_Current/surf_el_Lib/07080105/fr_max_1m_070801050202.tif",
+        "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_be_1m_070801050202.tif",
+        "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_fr_1m_070801050202.tif",
+        "E:/DEP_Checkout/LiDAR_Current/int_Lib/07080105/fr_int_min_1m_070801050202.tif",
+        "M:/DEP/Man_Data_ACPF/dep_ACPF2024/07080105/idepACPF070801050202.gdb/buf070801050202",
+        "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/roads_merge",
+        "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/waterways",
+        "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/water",
+        "E:/DEP_Proc/DEMProc/LAS_dem2013_2m_070801050202/scratch.gdb/Inland_Ponds_Lakes",
+        "E:/DEP_Proc/DEMProc/LAS_dem2013_2m_070801050202/scratch.gdb/Inland_Streams_Rivers",
+        "E:/DEP_Proc/DEMProc/Void_dem2013_1m_070801050202",
+        "E:/DEP_Checkout/LiDAR_Current/elev_VLib_mnmx18/07080105/ev_1m_070801050202.tif",
+        "E:/DEP_Checkout/LiDAR_Current/voids_Lib_mnmx18/07080105/bigvds_1m_070801050202.tif",
+        "E:/DEP_Checkout/LiDAR_Current/voids_Lib_mnmx18/07080105/medvds_1m_070801050202.tif",
+        "E:/DEP_Proc/Logs/cmd_flattener_DEM_main_070801050202_2026_12_07_12_09_01.txt"]
+        for i in parameters[2:]:
+            sys.argv.append(i)
+    else:
+        arcpy.AddMessage("Whoo, hoo! Command-line enabled!")
+        # DO NOT clean up the folder after done processing - matcher needs this data
+        cleanup = False
 
-#         for i in parameters[2:]:
-#             sys.argv.append(i)
-#     else:
-#         arcpy.AddMessage("Whoo, hoo! Command-line enabled!")
-#         # DO NOT clean up the folder after done processing - matcher needs this data
-#         cleanup = False
+    messages = msgStub()
 
-#     messages = msgStub()
+    # input_dem, output_dem, plib_metadata, depressions_fc, depth_threshold, area_threshold, procDir = [i for i in sys.argv[1:]]
+    fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName = [i for i in sys.argv[1:]]
 
-#     # input_dem, output_dem, plib_metadata, depressions_fc, depth_threshold, area_threshold, procDir = [i for i in sys.argv[1:]]
-#     fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName = [i for i in sys.argv[1:]]
-
-#     doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, messages)
-#     arcpy.AddMessage("Back from doing!")
+    doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, messages)
+    arcpy.AddMessage("Back from doing!")
