@@ -394,6 +394,72 @@ def setupLoggingNewYmdCheck(node, scriptName, parentLogName, huc12 = '0000000000
 
     return log, nowYmd, logName, startTime
 
+def connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, OUT_CONNECTED, OUT_BRIDGES):
+    if arcpy.CheckExtension("Spatial") != "Available":
+        raise RuntimeError("Spatial Analyst extension is not available.")
+    arcpy.CheckOutExtension("Spatial")
+    arcpy.env.overwriteOutput = True
+
+    # Keep temp rasters in memory-friendly scratch workspace
+    arcpy.env.workspace = arcpy.env.scratchGDB
+
+    try:
+        # 1. Binary raster of region cells (1 = region, NoData elsewhere)
+        binary = Con(Raster(IN_RASTER) == REGION_VALUE, 1)
+
+        # 2. Label each original region with a unique id
+        orig_rg = RegionGroup(binary, CONNECTIVITY, "WITHIN")
+
+        # 3. Expand all regions by N cells. Regions within 2N cells of each
+        #    other will touch/merge.
+        expanded = Expand(binary, CELLS, [1])
+
+        # 4. Label the expanded blobs and count how many ORIGINAL regions each
+        #    one contains. variety > 1 means regions grew together.
+        exp_rg = RegionGroup(expanded, CONNECTIVITY, "WITHIN")
+        exp_variety = ZonalStatistics(exp_rg, "VALUE", orig_rg, "VARIETY")
+        merged_zones = Con(exp_variety > 1, 1)
+
+        # 5. Shrink back by the same amount (completes the morphological close)
+        shrunk = Shrink(expanded, CELLS, [1])
+
+        # 6. Keep only shrunk cells that belong to a merged blob
+        shrunk_merged = Con(IsNull(merged_zones) == 0, shrunk)
+
+        # 7. Verify the connection survived the shrink: relabel and re-count
+        #    original regions per shrunk region; keep only those with 2+.
+        shr_rg = RegionGroup(shrunk_merged, CONNECTIVITY, "WITHIN")
+        shr_variety = ZonalStatistics(shr_rg, "VALUE", orig_rg, "VARIETY")
+        connected = Con(shr_variety > 1, 1)
+
+        # Make sure original cells are never lost by the shrink step
+        # (shrink can erode thin original features at the ends)
+        connected_final = Con(
+            (IsNull(connected) == 0) | ((IsNull(binary) == 0) &
+                                        (IsNull(merged_zones) == 0) &
+                                        (IsNull(connected) == 0)),
+            1)
+        connected_final.save(OUT_CONNECTED)
+        arcpy.AddMessage(f"Saved connected regions: {OUT_CONNECTED}")
+
+        # 8. Optional: the new bridge cells only
+        if OUT_BRIDGES:
+            bridges = Con((IsNull(connected_final) == 0) & IsNull(binary), 1)
+            bridges.save(OUT_BRIDGES)
+            arcpy.AddMessage(f"Saved bridge cells: {OUT_BRIDGES}")
+
+        # Quick summary
+        n_orig = int(arcpy.GetRasterProperties_management(
+            orig_rg, "MAXIMUM").getOutput(0))
+        n_conn = int(arcpy.GetRasterProperties_management(
+            shr_rg, "MAXIMUM").getOutput(0))
+        arcpy.AddMessage(f"Original regions: {n_orig}; "
+                         f"region groups after close: {n_conn}")
+
+    finally:
+        arcpy.CheckInExtension("Spatial")
+
+
 
 def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages):
     try:
@@ -878,8 +944,9 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 hag_is_null = IsNull(hag_2nd)#IsNull
                 hag_only_null = Con(hag_is_null, 1)
 
-                fs_3x3_hag_only_null = FocalStatistics(hag_only_null, NbrRectangle(3,3, 'CELL'), 'SUM')
-                remove_gaps_mask = fs_3x3_hag_only_null > (3*3/2)
+                hag_nbr_size = 3
+                fs_3x3_hag_only_null = FocalStatistics(hag_only_null, NbrRectangle(hag_nbr_size, hag_nbr_size, 'CELL'), 'SUM')
+                remove_gaps_mask = fs_3x3_hag_only_null > (hag_nbr_size * hag_nbr_size / 2)
                 either_hag_gap_mask = remove_gaps_mask | hag_is_null
                 # throw out hag_only_shrink on from above
                 hag_null_no_little_gaps = Con(either_hag_gap_mask, 1)
@@ -895,6 +962,108 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 little_near_big_is_null = IsNull(little_near_big)
                 little_near_big_is_null.save(opj(sgdb, 'lnb'))
                 little_near_big_1s = little_near_big_is_null < 1
+
+                if True:
+                                IN_RASTER     = little_near_big_1s#r"C:\data\regions.tif"          # raster with region cells
+                                REGION_VALUE  = 1                               # cell value that marks a region
+                                CELLS         = 4                               # expand/shrink distance in cells
+                                CONNECTIVITY  = "EIGHT"                         # "FOUR" or "EIGHT"
+                                OUT_CONNECTED = opj(sgdb, 'connected_regions6')#r"C:\data\out.gdb\connected_regions"
+                                OUT_BRIDGES   = opj(sgdb, 'bridge_cells6')#r"C:\data\out.gdb\bridge_cells"  # set to None to skip
+                                connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, OUT_CONNECTED, OUT_BRIDGES)
+
+
+                # p = argparse.ArgumentParser(description=__doc__,
+                #                             formatter_class=argparse.RawTextHelpFormatter)
+                # p.add_argument("in_raster")
+                # p.add_argument("waterways")
+                # p.add_argument("out_connected")
+                # p.add_argument("--out-bridges", default=None)
+                # p.add_argument("--region-value", type=int, default=1)
+                # p.add_argument("--cells", type=int, default=2)
+                # p.add_argument("--connectivity", choices=["FOUR", "EIGHT"],
+                #                default="EIGHT")
+                # p.add_argument("--tol", type=float, default=1.0)
+                # p.add_argument("--corridor-dist", type=float, default=None)
+                # a = p.parse_args()
+
+                # main(in_raster=a.in_raster,
+                #      region_value=a.region_value,
+                #      cells=a.cells,
+                #      connectivity=a.connectivity,
+                #      waterways=a.waterways,
+                #      out_connected=a.out_connected,
+                #      out_bridges=a.out_bridges,
+                #      tol=a.tol,
+                #      corridor_dist=a.corridor_dist)
+
+
+                                
+                out_connected_rg = RegionGroup(OUT_CONNECTED)
+
+                demListVal = str(int(proc_size))
+                low_neighbors_range_gt1pt0 = opj(sgdb.replace('Cut', "LAS"), 'low_nbrs_' + demListVal + 'm_' + huc12 + '.tif')
+
+                hag_null_ditches = ExtractByMask(low_neighbors_range_gt1pt0, hag_null_no_little_gaps)
+                connected_rg_sum = ZonalStatistics(out_connected_rg, 'VALUE', hag_null_ditches, 'SUM')
+                tElevFile_Xm = fillTif.replace('1m', '2m')
+                tElevRaster_2m = arcpy.Raster(tElevFile_Xm)
+                all_1s = tElevRaster_2m > 0
+                connected_rg_total = ZonalStatistics(out_connected_rg, 'VALUE', all_1s, 'SUM')
+                sum_total_ratio = connected_rg_sum/connected_rg_total
+                sum_total_ratio.save(opj(sgdb, 'sum_total_ratio'))
+                sum_total_thresh = 0.012
+                lakes_rivers_connected_rg = Con(sum_total_ratio > sum_total_thresh, 1)#out_connected_rg)
+                # now test this for big differences - that determines whether to use neighborhood or ar_min
+
+
+
+    
+                x_shrink_expand = 1
+                hag_only_shrink = Shrink(lakes_rivers_connected_rg, x_shrink_expand, 1)
+##                hag_only_shrink = Shrink(hag_null_no_little_gaps, x_shrink_expand, 1)
+                hag_only_expand = Expand(hag_only_shrink, x_shrink_expand, 1)
+                hag_null_expand_rg = RegionGroup(hag_only_expand)
+                hag_null_expand_rg.save(opj(sgdb, 'hag_null_expand_rg'))
+                zs_rg_all_sum = ZonalStatistics(hag_null_expand_rg, 'Value', hag_null_no_little_gaps, 'SUM')
+                zs_rg_all_sum.save(opj(sgdb, 'zs_rg_all_sum'))
+                house_threshold = 120
+                zs_rg_all_sum_bigger_than_house = Con(zs_rg_all_sum > house_threshold, zs_rg_all_sum)
+####                zs_rg_bigdif_sum = ZonalStatistics(hag_null_expand_rg, 'Value', only_decreases_recode, 'SUM')
+                decreases_as_1_else_0 = Con(decreases_as_0_no_nulls, 0, 1)
+                zs_rg_bigdif_sum = ZonalStatistics(hag_null_expand_rg, 'Value', decreases_as_1_else_0, 'SUM')
+                big_neg_dif_fraction = zs_rg_bigdif_sum / zs_rg_all_sum_bigger_than_house
+##                ar_big_fraction_gt_02 = big_neg_dif_fraction > 0.02
+
+                ar_fraction_values_gt_0 = Con(big_neg_dif_fraction > 0.0, big_neg_dif_fraction)
+                ar_fraction_values_gt_0.save(opj(sgdb, 'ar_val_gt_0'))
+
+
+                expand_hag_null_no_gaps = Expand(hag_null_no_little_gaps, x_shrink_expand, 1)
+                expand_hag_null_rg = RegionGroup(expand_hag_null_no_gaps)
+                expand_hag_null_rg.save(opj(sgdb, 'expand_hag_null_rg'))
+
+                x_fs = 25
+                allReturnsMinFile2m = allReturnMinFile.replace('1m', '2m')
+                fs_min_el = FocalStatistics(allReturnsMinFile2m, NbrRectangle(x_fs, x_fs, 'CELL'), 'MINIMUM')
+                resampled_fs_min_el_1m = arcpy.Resample_management(fs_min_el, opj(sgdb, 'resampled_fs_min_el_1m_' + huc12), '1', 'BILINEAR')
+                resampled_only_lower_spots2_1m = arcpy.Resample_management(only_lower_spots2, opj(sgdb, 'resampled_only_lower_el_1m_' + huc12), '1', 'BILINEAR')
+
+                # now back to 1 meters
+                arcpy.env.extent = pitFilledDEM#tElevFile
+                arcpy.env.mask = pitFilledDEM#tElevFile
+                arcpy.env.cellSize = pitFilledDEM#tElevFile
+                log.info(f'cellSize has been set to: {arcpy.env.cellSize}')
+                reinterp_or_armin_thresh = 0.5
+                keep_armin_or_fs_min_el = ar_fraction_values_gt_0 > reinterp_or_armin_thresh
+                keep_armin_or_fs_min_el.save(opj(sgdb, 'keep_armin_or_fs'))
+
+                new_void_els = Con(keep_armin_or_fs_min_el, resampled_only_lower_spots2_1m, resampled_fs_min_el_1m)
+                new_void_els.save(opj(sgdb, 'new_void_els'))
+                isnull_new_void_els = IsNull(new_void_els)
+                better_el_in_voids = Con(isnull_new_void_els, resampled_only_lower_spots2_1m, new_void_els)
+                better_el_in_voids.save(opj(sgdb, 'better_el_voids'))
+                log.info(f'---Finished resample to fix BE ground misses')
 
                 # remove void areas from USGS 3DEP lake polygons, these are likely real water areas
 
