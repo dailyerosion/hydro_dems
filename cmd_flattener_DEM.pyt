@@ -996,12 +996,14 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                                 
                 out_connected_rg = RegionGroup(OUT_CONNECTED)
 
-                demListVal = str(int(proc_size))
-                low_neighbors_range_gt1pt0 = opj(sgdb.replace('Cut', "LAS"), 'low_nbrs_' + demListVal + 'm_' + huc12 + '.tif')
+                demListVal = str(int(proc_size*2))
+                low_neighbors_range_gt1pt0 = fillTif.replace(checkout_path, cylo_dep_path).replace('elev_TLib_mnmx18', 'deriv_Lib_mnmx18').replace(os.path.basename(fillTif), 'low_nbrs_' + demListVal + 'm_' + huc12 + '.tif')
+                tElevFile_XmPre = fillTif.replace('1m', '2m')
+                tElevFile_Xm = tElevFile_XmPre.replace(checkout_path.replace(os.sep, os.altsep),cylo_dep_path.replace(os.sep, os.altsep))
 
                 hag_null_ditches = ExtractByMask(low_neighbors_range_gt1pt0, hag_null_no_little_gaps)
                 connected_rg_sum = ZonalStatistics(out_connected_rg, 'VALUE', hag_null_ditches, 'SUM')
-                tElevFile_Xm = fillTif.replace('1m', '2m')
+                # tElevFile_Xm = fillTif.replace('1m', '2m')
                 tElevRaster_2m = arcpy.Raster(tElevFile_Xm)
                 all_1s = tElevRaster_2m > 0
                 connected_rg_total = ZonalStatistics(out_connected_rg, 'VALUE', all_1s, 'SUM')
@@ -1039,7 +1041,8 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 expand_hag_null_rg.save(opj(sgdb, 'expand_hag_null_rg'))
 
                 x_fs = 25
-                allReturnsMinFile2m = allReturnMinFile.replace('1m', '2m')
+                allReturnsMinFile2mPre = allReturnMinFile.replace('1m', '2m')
+                allReturnsMinFile2m = allReturnsMinFile2mPre.replace(checkout_path.replace(os.sep, os.altsep),cylo_dep_path.replace(os.sep, os.altsep))
                 fs_min_el = FocalStatistics(allReturnsMinFile2m, NbrRectangle(x_fs, x_fs, 'CELL'), 'MINIMUM')
                 resampled_fs_min_el_1m = arcpy.Resample_management(fs_min_el, opj(sgdb, 'resampled_fs_min_el_1m_' + huc12), '1', 'BILINEAR')
                 resampled_only_lower_spots2_1m = arcpy.Resample_management(only_lower_spots2, opj(sgdb, 'resampled_only_lower_el_1m_' + huc12), '1', 'BILINEAR')
