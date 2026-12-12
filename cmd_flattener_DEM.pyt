@@ -694,21 +694,6 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 ndCleanNotConnectedPre = ndCleanRegions
                 flatterRiverDEM = pitFilledDEM
 
-                # test the OSM water polygons to see if they contained water and need to be flattened
-                # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
-                water = arcpy.Clip_analysis(input_water, buf_1km, opj(sgdb, 'water'))
-                water5K = arcpy.Clip_analysis(input_water, buf_5km, opj(sgdb, 'water5K'))
-
-                water_only_polys_draft = arcpy.analysis.Select(water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
-                df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
-                arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
-                water_only_desc = arcpy.da.Describe(water_only_polys_draft)
-                arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
-
-                ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
-                arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
-                osm_water_only_polys = arcpy.Select_analysis('water_only_no_lakes', 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
-
     #             # eliminate duplicate OSM_ids
     #             if df.testForZero(osm_water_only_polys):
     #                 water_to_flatten_list = []
@@ -886,8 +871,40 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
     ##    ####----------------------------------------------------------------------------
                 # flatten rivers and streams above the main stem to allow flow to the main stem
+                # define stream/river modification area based on OSM waterways, buffered by 25 meters?
+                osm_waterway_buffer = arcpy.analysis.Buffer(input_waterway, opj(sgdb, 'input_waterway_buffer'), buffer_distance_or_field = '25 METERS')
+                stream_modification_area = arcpy.PolygonToRaster_conversion(osm_waterway_buffer, 'OBJECTID', opj(sgdb, 'stream_modification_area'), cellsize = proc_size)
 
-                # do comparison
+    ##    ####----------------------------------------------------------------------------
+                # expected void areas - easy to flatten 
+                # test the OSM water polygons to see if they contained water and need to be flattened
+                # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
+                osm_water = arcpy.Clip_analysis(input_water, buf_1km, opj(sgdb, 'water'))
+                osm_water5K = arcpy.Clip_analysis(input_water, buf_5km, opj(sgdb, 'water5K'))
+
+                water_only_polys_draft = arcpy.analysis.Select(osm_water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
+                df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
+                arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
+                water_only_desc = arcpy.da.Describe(water_only_polys_draft)
+                arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
+
+                ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
+                arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
+                osm_water_only_polys = arcpy.Select_analysis('water_only_no_lakes', 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
+
+
+    ##    ####----------------------------------------------------------------------------
+                # flatten rivers and streams above the main stem to allow flow to the main stem
+                    # the below fixes must occur anywhere within the OSM stream buffer
+                # two potential areas to fix  -
+                    # areas where the pitfilled DEM (from bare earth points) is higher than the all returns minimum DEM
+                        # areas of poor LAS classification to fix later (recode the point clouds)
+                    # areas where there is no data at all (no returns at all)
+                        # these fixes can only occur in voids that are real voids (not already fixed via flattening)
+
+
+
+                # do comparison to figure out where all returns minimum is lower than the pitfilled DEM, and where the difference is significant
                 tElevRaster = Raster(bestestDEM)
                 arMinFileRaster = Raster(allReturnMinFile)
                 minmax_ar_comparison = tElevRaster - arMinFileRaster
@@ -918,6 +935,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                     firstReturnMaxFile=firstReturnMaxFile.replace(checkout_path, cylo_dep_path)
                     bareEarthMinFile=bareEarthMinFile.replace(checkout_path, cylo_dep_path)
 
+                # determine where to make the above changes (or replace with focal statistics)
                 if proc_size < 2:
                     firstReturnMaxFile_2x = firstReturnMaxFile.replace('1m', '2m')#'M:\\DEP\\LiDAR_Current\\surf_el_Lib\\07080105\\fr_max_2m_070801050202.tif'
                     if not arcpy.Exists(firstReturnMaxFile_2x):
@@ -944,11 +962,14 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 hag_is_null = IsNull(hag_2nd)#IsNull
                 hag_only_null = Con(hag_is_null, 1)
 
+                # filter data gaps for replacement only non-flat water nulls?
+                # can also filter out the river flattening polygons
+
                 hag_nbr_size = 3
                 fs_3x3_hag_only_null = FocalStatistics(hag_only_null, NbrRectangle(hag_nbr_size, hag_nbr_size, 'CELL'), 'SUM')
                 remove_gaps_mask = fs_3x3_hag_only_null > (hag_nbr_size * hag_nbr_size / 2)
-                either_hag_gap_mask = remove_gaps_mask | hag_is_null
                 # throw out hag_only_shrink on from above
+                either_hag_gap_mask = remove_gaps_mask | hag_is_null
                 hag_null_no_little_gaps = Con(either_hag_gap_mask, 1)
                 hag_only_null.save(opj(sgdb, 'hag_only_null'))
                 hag_null_no_little_gaps.save(opj(sgdb, 'hag_null_no_little_gaps'))
@@ -971,32 +992,6 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                                 OUT_CONNECTED = opj(sgdb, 'connected_regions6')#r"C:\data\out.gdb\connected_regions"
                                 OUT_BRIDGES   = opj(sgdb, 'bridge_cells6')#r"C:\data\out.gdb\bridge_cells"  # set to None to skip
                                 connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, OUT_CONNECTED, OUT_BRIDGES)
-
-
-                # p = argparse.ArgumentParser(description=__doc__,
-                #                             formatter_class=argparse.RawTextHelpFormatter)
-                # p.add_argument("in_raster")
-                # p.add_argument("waterways")
-                # p.add_argument("out_connected")
-                # p.add_argument("--out-bridges", default=None)
-                # p.add_argument("--region-value", type=int, default=1)
-                # p.add_argument("--cells", type=int, default=2)
-                # p.add_argument("--connectivity", choices=["FOUR", "EIGHT"],
-                #                default="EIGHT")
-                # p.add_argument("--tol", type=float, default=1.0)
-                # p.add_argument("--corridor-dist", type=float, default=None)
-                # a = p.parse_args()
-
-                # main(in_raster=a.in_raster,
-                #      region_value=a.region_value,
-                #      cells=a.cells,
-                #      connectivity=a.connectivity,
-                #      waterways=a.waterways,
-                #      out_connected=a.out_connected,
-                #      out_bridges=a.out_bridges,
-                #      tol=a.tol,
-                #      corridor_dist=a.corridor_dist)
-
 
                                 
                 out_connected_rg = RegionGroup(OUT_CONNECTED)
