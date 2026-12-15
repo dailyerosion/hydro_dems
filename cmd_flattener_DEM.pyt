@@ -872,21 +872,27 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
     ##    ####----------------------------------------------------------------------------
                 # flatten rivers and streams above the main stem to allow flow to the main stem
                 # define stream/river modification area based on OSM waterways, buffered by 25 meters?
-                osm_waterway_buffer = arcpy.analysis.Buffer(input_waterway, opj(sgdb, 'input_waterway_buffer'), buffer_distance_or_field = '25 METERS')
-                stream_modification_area = arcpy.PolygonToRaster_conversion(osm_waterway_buffer, 'OBJECTID', opj(sgdb, 'stream_modification_area'), cellsize = proc_size)
+                # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
+                osm_waterways = arcpy.Clip_analysis(input_waterway, buf_1km, opj(sgdb, 'waterways'))
+                df.tryAddField(osm_waterways, count_field, 'LONG')
+                arcpy.CalculateField_management(osm_waterways, count_field, 9999, 'PYTHON3')
+
+                osm_waterway_buffer = arcpy.analysis.Buffer(osm_waterways, opj(sgdb, 'input_waterway_buffer'), buffer_distance_or_field = '25 METERS')
+                stream_modification_area = arcpy.PolygonToRaster_conversion(osm_waterway_buffer, count_field, opj(sgdb, 'stream_modification_area'), cellsize = proc_size)
 
     ##    ####----------------------------------------------------------------------------
                 # expected void areas - easy to flatten 
                 # test the OSM water polygons to see if they contained water and need to be flattened
-                # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
                 osm_water = arcpy.Clip_analysis(input_water, buf_1km, opj(sgdb, 'water'))
                 osm_water5K = arcpy.Clip_analysis(input_water, buf_5km, opj(sgdb, 'water5K'))
 
-                water_only_polys_draft = arcpy.analysis.Select(osm_water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
+                water_only_polys_draft = arcpy.analysis.Select(osm_water, 'just_water', "natural = 'water' OR natural = 'reservoir'")
+##                water_only_polys_draft = arcpy.analysis.Select(osm_water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
                 df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
                 arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
                 water_only_desc = arcpy.da.Describe(water_only_polys_draft)
                 arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
+                lakes_thin = Thin(breaks_lakes_raster)
 
                 ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
                 arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
