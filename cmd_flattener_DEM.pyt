@@ -875,10 +875,10 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
                 osm_waterways = arcpy.Clip_analysis(input_waterway, buf_1km, opj(sgdb, 'waterways'))
                 df.tryAddField(osm_waterways, count_field, 'LONG')
-                arcpy.CalculateField_management(osm_waterways, count_field, 9999, 'PYTHON3')
+                arcpy.CalculateField_management(osm_waterways, count_field, 99, 'PYTHON3')
 
                 osm_waterway_buffer = arcpy.analysis.Buffer(osm_waterways, opj(sgdb, 'input_waterway_buffer'), buffer_distance_or_field = '25 METERS')
-                stream_modification_area = arcpy.PolygonToRaster_conversion(osm_waterway_buffer, count_field, opj(sgdb, 'stream_modification_area'), cellsize = proc_size)
+                stream_modification_area = arcpy.PolygonToRaster_conversion(osm_waterway_buffer, count_field, opj(sgdb, 'stream_mod_area'), cellsize = proc_size)
 
     ##    ####----------------------------------------------------------------------------
                 # expected void areas - easy to flatten 
@@ -895,8 +895,8 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 lakes_thin = Thin(breaks_lakes_raster)
 
                 ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
-                arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
-                osm_water_only_polys = arcpy.Select_analysis('water_only_no_lakes', 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
+                only_osm_water = arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
+                osm_water_only_polys = arcpy.Select_analysis(only_osm_water, 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
 
 
     ##    ####----------------------------------------------------------------------------
