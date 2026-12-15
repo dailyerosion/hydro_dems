@@ -599,20 +599,22 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
         # if breaks_rivers exist, code those to return count 9999
         breaks_list_fc = []
         count_field = 'COUNT_CODE'
-        if int(arcpy.GetCount_management(breaks_rivers_path)[0]) > 0:#arcpy.Exists(breaks_rivers_path):#breaks_rivers is not None:
-            df.tryAddField(breaks_rivers_result, count_field, 'LONG')
-            arcpy.CalculateField_management(breaks_rivers_result, count_field, 9999, 'PYTHON3')
-            breaks_rivers_raster = arcpy.PolygonToRaster_conversion(breaks_rivers_result, count_field, opj(sgdb, 'breaks_rivers2'), cellsize = proc_size)
-            breaks_list_fc.append(breaks_rivers_result)
-            breaks_rivers_thin = Thin(breaks_rivers_raster)
-            incised_rivers = pitFilledDEM - breaks_rivers_thin
-            incised_rivers.save(opj(sgdb, "incised_rivers"))
-            pitFilledDEM = incised_rivers
-        if int(arcpy.GetCount_management(breaks_lakes_path)[0]) > 0:#arcpy.Exists(breaks_lakes_path):#breaks_lakes is not None:
-            df.tryAddField(breaks_lakes_result, count_field, 'LONG')
-            arcpy.CalculateField_management(breaks_lakes_result, count_field, 9999, 'PYTHON3')
-            breaks_lakes_raster = arcpy.PolygonToRaster_conversion(breaks_lakes_result, count_field, opj(sgdb, 'breaks_lakes2'), cellsize = proc_size)
-            breaks_list_fc.append(breaks_lakes_result)
+        if arcpy.Exists(breaks_rivers_path):
+            if int(arcpy.GetCount_management(breaks_rivers_path)[0]) > 0:#arcpy.Exists(breaks_rivers_path):#breaks_rivers is not None:
+                df.tryAddField(breaks_rivers_result, count_field, 'LONG')
+                arcpy.CalculateField_management(breaks_rivers_result, count_field, 9999, 'PYTHON3')
+                breaks_rivers_raster = arcpy.PolygonToRaster_conversion(breaks_rivers_result, count_field, opj(sgdb, 'breaks_rivers2'), cellsize = proc_size)
+                breaks_list_fc.append(breaks_rivers_result)
+                breaks_rivers_thin = Thin(breaks_rivers_raster)
+                incised_rivers = pitFilledDEM - breaks_rivers_thin
+                incised_rivers.save(opj(sgdb, "incised_rivers"))
+                pitFilledDEM = incised_rivers
+        if arcpy.Exists(breaks_lakes_path):
+            if int(arcpy.GetCount_management(breaks_lakes_path)[0]) > 0:#arcpy.Exists(breaks_lakes_path):#breaks_lakes is not None:
+                df.tryAddField(breaks_lakes_result, count_field, 'LONG')
+                arcpy.CalculateField_management(breaks_lakes_result, count_field, 9999, 'PYTHON3')
+                breaks_lakes_raster = arcpy.PolygonToRaster_conversion(breaks_lakes_result, count_field, opj(sgdb, 'breaks_lakes2'), cellsize = proc_size)
+                breaks_list_fc.append(breaks_lakes_result)
         if len(breaks_list_fc) > 1:
             breaks_merged = arcpy.Merge_management(breaks_list_fc, opj(sgdb, 'breaks_merged'))
             breaks_all_rtp = arcpy.PolygonToRaster_conversion(breaks_merged, count_field, opj(sgdb, 'breaks_merged_raster2'), cellsize = proc_size)
@@ -962,7 +964,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 arcpy.env.cellSize = firstReturnMax2xRaster#firstReturnMaxFile#tElevFile#_Xm#demListVal
                 log.info(f'cellSize has been set to: {arcpy.env.cellSize}')
                 arcpy.env.extent = firstReturnMax2xRaster#tElevFile_Xm
-                arcpy.env.mask = firstReturnMax2xRaster#tElevFile_Xm
+                arcpy.env.mask = tElevFile_Xm#firstReturnMax2xRaster#
 
                 hag_2nd = firstReturnMax2xRaster - bareEarthReturnMin2xRaster
                 hag_is_null = IsNull(hag_2nd)#IsNull
