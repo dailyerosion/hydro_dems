@@ -569,6 +569,9 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
         allReturnMinDEM = Raster(ar_sgdb_copy)
 
         rect3x3Nbr = NbrRectangle(3, 3, 'CELL')
+        rect5x5Nbr = NbrRectangle(5, 5, 'CELL')
+        rect7x7Nbr = NbrRectangle(7, 7, 'CELL')
+        rect25x25Nbr = NbrRectangle(25, 25, 'CELL')
         circle3Nbr = NbrCircle(3, 'CELL')
 
         mspName = 'main_stem_poly'
@@ -644,60 +647,55 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             firstCount0Ws = ExtractByMask(Con(IsNull(firstCountRaw), 0, firstCountRaw), buf_1km)
             firstCount0Ws.save(opj(voidProc, "cnt1r" + str(int(proc_size)) + "m0"))
 
-            cntRatio = 0.9
-            log.debug('count ratio is ' + str(cntRatio))
+            copyCount = arcpy.CopyRaster_management(class2Count0Ws, opj(sgdb, class2Count0Ws.name))
 
-            if cntRatio > 0.8:
+            arcpy.env.workspace = sgdb#voidProc
+
+            if class2Count0Ws.minimum == 0.0:
+            ## fix initial DEM in areas of No Data
+                ## first fix large ND areas that touch edge
+                    ## make them run off edge
+                ## then small ND areas connected to the above
+                    ## make them run off edge
+                ## then large, round ND areas that don't touch edge (lakes, ponds, lagoons)
+                    ## make them flat
+                ## then small, thin ND areas
+                    ## make them run to lowest point in ND
+
+                ndTF = Con(class2Count0Ws == 0, 1, 0)
+                count1or0 = Con(class2Count0Ws == 0, 0, 1)
+                fstCount1Sum = FocalStatistics(count1or0, rect3x3Nbr, 'SUM')
+                # remove single or double 0 count cells
+                filtered_count = Con(fstCount1Sum < 7, count1or0, 1)
+                # remove single or double 1 count cells
+                dbl_filtered_count = Con(fstCount1Sum > 2, filtered_count, 0)
+
+                ndAs1 = Con(dbl_filtered_count == 0, 1)
+                thin_no_data = Shrink(ndAs1, 1, 1)
+                # thin_expand = Expand(thin_no_data, 1, 1)
+                thin_expand2 = Expand(thin_no_data, 2, 1)
+                back_to_normal = Shrink(thin_expand2, 1, 1)
+                # core_no_data = Shrink(thin_no_data, 2, 1)
+                ndRegionsPre = RegionGroup(back_to_normal, 'EIGHT')
+                ndZst = ZonalStatistics(ndRegionsPre, 'VALUE', class2Count0Ws, 'MEAN')#firstCount0Ws, 'MEAN')
+                ndRegions = Con(ndZst < 0.25, ndRegionsPre)
+
+#             ## These are the no data areas we want to work on 
+#                 ndRegions = Con(nd2WorkTF > 0, RegionGroup(Con(nd2WorkTF, 1), 'EIGHT'))
+                ndRegions.save(opj(voidProc, 'nd_rgns'))
+
+                ndCleanRegions = ndRegions
+
+                arcpy.CopyRaster_management(ndCleanRegions, bigNoDataAreas)
                 
-                copyCount = arcpy.CopyRaster_management(class2Count0Ws, opj(sgdb, class2Count0Ws.name))
+                rDepth, MaxDepth, fillPrevLvl = df.findMaxDepth(pitFilledDEM)
 
-                arcpy.env.workspace = sgdb#voidProc
 
-                if class2Count0Ws.minimum == 0.0:
-                ## fix initial DEM in areas of No Data
-                    ## first fix large ND areas that touch edge
-                        ## make them run off edge
-                    ## then small ND areas connected to the above
-                        ## make them run off edge
-                    ## then large, round ND areas that don't touch edge (lakes, ponds, lagoons)
-                        ## make them flat
-                    ## then small, thin ND areas
-                        ## make them run to lowest point in ND
+            ndCleanNotConnectedPre = ndCleanRegions
+            flatterRiverDEM = pitFilledDEM
 
-                    ndTF = Con(class2Count0Ws == 0, 1, 0)
-                    count1or0 = Con(class2Count0Ws == 0, 0, 1)
-                    fstCount1Sum = FocalStatistics(count1or0, rect3x3Nbr, 'SUM')
-                    # remove single or double 0 count cells
-                    filtered_count = Con(fstCount1Sum < 7, count1or0, 1)
-                    # remove single or double 1 count cells
-                    dbl_filtered_count = Con(fstCount1Sum > 2, filtered_count, 0)
-
-                    ndAs1 = Con(dbl_filtered_count == 0, 1)
-                    thin_no_data = Shrink(ndAs1, 1, 1)
-                    # thin_expand = Expand(thin_no_data, 1, 1)
-                    thin_expand2 = Expand(thin_no_data, 2, 1)
-                    back_to_normal = Shrink(thin_expand2, 1, 1)
-                    # core_no_data = Shrink(thin_no_data, 2, 1)
-                    ndRegionsPre = RegionGroup(back_to_normal, 'EIGHT')
-                    ndZst = ZonalStatistics(ndRegionsPre, 'VALUE', class2Count0Ws, 'MEAN')#firstCount0Ws, 'MEAN')
-                    ndRegions = Con(ndZst < 0.25, ndRegionsPre)
-
-    #             ## These are the no data areas we want to work on 
-    #                 ndRegions = Con(nd2WorkTF > 0, RegionGroup(Con(nd2WorkTF, 1), 'EIGHT'))
-                    ndRegions.save(opj(voidProc, 'nd_rgns'))
-
-                    ndCleanRegions = ndRegions
-
-                    arcpy.CopyRaster_management(ndCleanRegions, bigNoDataAreas)
-                    
-                    rDepth, MaxDepth, fillPrevLvl = df.findMaxDepth(pitFilledDEM)
-
-    
-                ndCleanNotConnectedPre = ndCleanRegions
-                flatterRiverDEM = pitFilledDEM
-    
-                ndCleanNotConnectedPre = ndCleanRegions
-                flatterRiverDEM = pitFilledDEM
+            ndCleanNotConnectedPre = ndCleanRegions
+            flatterRiverDEM = pitFilledDEM
 
     #             # eliminate duplicate OSM_ids
     #             if df.testForZero(osm_water_only_polys):
@@ -858,231 +856,275 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 # else:
                 #     flatPondDEM = flatterRiverDEM
 
-                flatPondDEM = flatterRiverDEM
+            flatPondDEM = flatterRiverDEM
 
 
-        ####----------------------------------------------------------------------------
-            # define the smaller no data areas to process in next step
-                if len(ndFixedList) > 0:
-                    log.debug('tracking the no data areas')
-                    cs = CellStatistics(ndFixedList, 'MAXIMUM')
-                    fixedNdPartial = Con(cs, ndRegions, '', 'VALUE >=1')
-                    fixedNdWhole = df.fullZoneByZs(fixedNdPartial, ndRegions)
-                    moreNdRegions2Fix = Con(IsNull(fixedNdWhole), ndRegions)
-                else:
-                    moreNdRegions2Fix = ndRegions#goodCrvNdRegions
-                df.create_needed_dirs_and_gdbs(mediumNoDataAreas, log)
-                moreNdRegions2Fix.save(mediumNoDataAreas)
+    ####----------------------------------------------------------------------------
+        # define the smaller no data areas to process in next step
+            if len(ndFixedList) > 0:
+                log.debug('tracking the no data areas')
+                cs = CellStatistics(ndFixedList, 'MAXIMUM')
+                fixedNdPartial = Con(cs, ndRegions, '', 'VALUE >=1')
+                fixedNdWhole = df.fullZoneByZs(fixedNdPartial, ndRegions)
+                moreNdRegions2Fix = Con(IsNull(fixedNdWhole), ndRegions)
+            else:
+                moreNdRegions2Fix = ndRegions#goodCrvNdRegions
+            df.create_needed_dirs_and_gdbs(mediumNoDataAreas, log)
+            moreNdRegions2Fix.save(mediumNoDataAreas)
 
-    ##    ####----------------------------------------------------------------------------
-                # flatten rivers and streams above the main stem to allow flow to the main stem
-                # define stream/river modification area based on OSM waterways, buffered by 25 meters?
-                # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
-                osm_waterways = arcpy.Clip_analysis(input_waterway, buf_1km, opj(sgdb, 'waterways'))
-                df.tryAddField(osm_waterways, count_field, 'LONG')
-                arcpy.CalculateField_management(osm_waterways, count_field, 99, 'PYTHON3')
+##    ####----------------------------------------------------------------------------
+            # flatten rivers and streams above the main stem to allow flow to the main stem
+            # define stream/river modification area based on OSM waterways, buffered by 25 meters?
+            # waterways = arcpy.Clip_analysis(input_waterway, Clip, opj(gdb, 'waterways'))
+            osm_waterways = arcpy.Clip_analysis(input_waterway, buf_1km, opj(sgdb, 'waterways'))
+            df.tryAddField(osm_waterways, count_field, 'LONG')
+            arcpy.CalculateField_management(osm_waterways, count_field, 99, 'PYTHON3')
 
-                osm_waterways_buffer = arcpy.analysis.Buffer(osm_waterways, opj(sgdb, 'input_waterway_buffer'), buffer_distance_or_field = '40 METERS')#25 METERS')
-                stream_modification_area = arcpy.PolygonToRaster_conversion(osm_waterways_buffer, count_field, opj(sgdb, 'stream_mod_area'), cellsize = proc_size)
+            osm_waterways_buffer = arcpy.analysis.Buffer(osm_waterways, opj(sgdb, 'input_waterway_buffer'), buffer_distance_or_field = '40 METERS')#25 METERS')
+            stream_modification_area = arcpy.PolygonToRaster_conversion(osm_waterways_buffer, count_field, opj(sgdb, 'stream_mod_area'), cellsize = proc_size)
 
-    ##    ####----------------------------------------------------------------------------
-                # expected void areas - easy to flatten 
-                # test the OSM water polygons to see if they contained water and need to be flattened
-                osm_water = arcpy.Clip_analysis(input_water, buf_1km, opj(sgdb, 'water'))
-                osm_water5K = arcpy.Clip_analysis(input_water, buf_5km, opj(sgdb, 'water5K'))
+            fr_voids = Con(firstCount0Ws == 0, 1, 0)
 
-                no_rivers_polys_draft = arcpy.analysis.Select(osm_water, 'just_water4', "(natural = 'water' OR natural = 'reservoir') and (other_tags NOT LIKE '%river%' OR other_tags IS NULL)")
+            if True:
+                IN_RASTER     = fr_voids#r"C:\data\regions.tif"          # raster with region cells
+                REGION_VALUE  = 1                               # cell value that marks a region
+                CELLS         = 2                               # expand/shrink distance in cells
+                CONNECTIVITY  = "FOUR"                         # "FOUR" or "EIGHT"
+                fr_void_CONNECTED = opj(sgdb, 'fr_void_regions6')#r"C:\data\out.gdb\connected_regions"
+                fr_void_BRIDGES   = opj(sgdb, 'fr_void_bridge_cells6')#r"C:\data\out.gdb\bridge_cells"  # set to None to skip
+                connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, fr_void_CONNECTED, fr_void_BRIDGES)
+
+            fr_connected_voids_thin = Thin(fr_void_CONNECTED)
+
+            if True:
+                fr_void_thin_CONNECTED = opj(sgdb, 'fr_thin_regions6')#r"C:\data\out.gdb\connected_regions"
+                fr_void_thin_BRIDGES   = opj(sgdb, 'fr_thin_bridge6')#r"C:\data\out.gdb\bridge_cells"  # set to None to skip
+                connect_regions(fr_connected_voids_thin, REGION_VALUE, 1, CONNECTIVITY, fr_void_thin_CONNECTED, fr_void_thin_BRIDGES)
+
+            fr_void_thin_BRIDGES_t_f = Con(IsNull(fr_void_thin_BRIDGES), 0, 1)
+            fr_void_thin_CONNECTED_t_f = Con(IsNull(fr_void_thin_CONNECTED), 0, 1)
+
+            decreases_near_waterways = Con(IsNull(stream_modification_area), 1, decreases_as_0_no_nulls)
+
+            fs_5x5_decreases_min = FocalStatistics(decreases_near_waterways, rect5x5Nbr, 'MINIMUM')
+            decreases_nearby = Con(fs_5x5_decreases_min == 0, 1, 0)
+
+            # thin_recode_area = decreases_nearby & fr_void_thin_CONNECTED
+            # thin_recode_area3 = Con(decreases_nearby, fr_void_thin_CONNECTED)
+
+            recodes = fr_void_thin_CONNECTED_t_f | fr_void_thin_BRIDGES_t_f | fr_connected_voids_thin
+            fs_7x7_min_el = FocalStatistics(allReturnsMinFile2m, rect7x7Nbr, 'MINIMUM')
+            thin_min_el = Con(recodes, fs_7x7_min_el)
+
+
+
+##    ####----------------------------------------------------------------------------
+            # expected void areas - easy to flatten 
+            # test the OSM water polygons to see if they contained water and need to be flattened
+            osm_water = arcpy.Clip_analysis(input_water, buf_1km, opj(sgdb, 'water'))
+            osm_water5K = arcpy.Clip_analysis(input_water, buf_5km, opj(sgdb, 'water5K'))
+
+            no_rivers_polys_draft = arcpy.analysis.Select(osm_water, 'just_water4', "(natural = 'water' OR natural = 'reservoir') and (other_tags NOT LIKE '%river%' OR other_tags IS NULL)")
 ##                water_only_polys_draft = arcpy.analysis.Select(osm_water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
-                water_only_polys_draft = arcpy.Buffer_analysis(no_rivers_polys_draft, opj(sgdb, 'water_only_polys_draft'), buffer_distance_or_field = '10 METERS')
-                water_only_ptr = arcpy.PolygonToRaster_conversion(water_only_polys_draft, 'BUFF_DIST', opj(sgdb, 'water_only_raster'), cellsize = proc_size)
-                water_only_is_null = IsNull(water_only_ptr)
-                df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
-                arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
-                water_only_desc = arcpy.da.Describe(water_only_polys_draft)
-                arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
-                # lakes_thin = Thin(breaks_lakes_raster)
+            water_only_polys_draft = arcpy.Buffer_analysis(no_rivers_polys_draft, opj(sgdb, 'water_only_polys_draft'), buffer_distance_or_field = '10 METERS')
+            water_only_ptr = arcpy.PolygonToRaster_conversion(water_only_polys_draft, 'BUFF_DIST', opj(sgdb, 'water_only_raster'), cellsize = proc_size)
+            water_only_is_null = IsNull(water_only_ptr)
+            df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
+            arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
+            water_only_desc = arcpy.da.Describe(water_only_polys_draft)
+            arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
+            # lakes_thin = Thin(breaks_lakes_raster)
 
-                ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
-                only_osm_water = arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
-                osm_water_only_polys = arcpy.Select_analysis(only_osm_water, 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
-
-
-    ##    ####----------------------------------------------------------------------------
-                # flatten rivers and streams above the main stem to allow flow to the main stem
-                    # the below fixes must occur anywhere within the OSM stream buffer
-                # two potential areas to fix  -
-                    # areas where the pitfilled DEM (from bare earth points) is higher than the all returns minimum DEM
-                        # areas of poor LAS classification to fix later (recode the point clouds)
-                    # areas where there is no data at all (no returns at all)
-                        # these fixes can only occur in voids that are real voids (not already fixed via flattening)
+            ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
+            only_osm_water = arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
+            osm_water_only_polys = arcpy.Select_analysis(only_osm_water, 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
 
 
+##    ####----------------------------------------------------------------------------
+            # flatten rivers and streams above the main stem to allow flow to the main stem
+                # the below fixes must occur anywhere within the OSM stream buffer
+            # two potential areas to fix  -
+                # areas where the pitfilled DEM (from bare earth points) is higher than the all returns minimum DEM
+                    # areas of poor LAS classification to fix later (recode the point clouds)
+                    # see decreases_as_0_no_nulls below for the exact areas to fix
+                        # this fix still leaves NoData areas near these fixes too high, need to recode the point clouds to best fix these areas
+                # areas where there is no data at all (no returns at all)
+                    # these fixes can only occur in voids that are real voids (not already fixed via flattening)
 
-                # do comparison to figure out where all returns minimum is lower than the pitfilled DEM, and where the difference is significant
-                tElevRaster = Raster(bestestDEM)
-                arMinFileRaster = Raster(allReturnMinFile)
-                minmax_ar_comparison = tElevRaster - arMinFileRaster
-                # is this a 'major' area of corrections?
-                isnull_comp = IsNull(minmax_ar_comparison)
-                thresholded_comp = (minmax_ar_comparison < 500) & (minmax_ar_comparison > 20)
-                fs_comp_sum = FocalStatistics(thresholded_comp, NbrRectangle(5,5, 'CELL'), 'SUM')
-                fs_comp_sum_fixed = Con(isnull_comp, 0, fs_comp_sum)
-                fs_filter_threshold = 2
-                fs_comp_sum_fixed_gt_threshold = fs_comp_sum_fixed > fs_filter_threshold
-                # found major corrections, now what are the exact corrections (filter to fs 'mask', get only lower)
-                all_differences_in_filter = Con(fs_comp_sum_fixed_gt_threshold, minmax_ar_comparison)
-                only_decreases = all_differences_in_filter > 0
-                only_decreases_extract = ExtractByAttributes(all_differences_in_filter, 'VALUE > 0')
+
+
+
+            # do comparison to figure out where all returns minimum is lower than the pitfilled DEM, and where the difference is significant
+            tElevRaster = Raster(bestestDEM)
+            arMinFileRaster = Raster(allReturnMinFile)
+            minmax_ar_comparison = tElevRaster - arMinFileRaster
+            # is this a 'major' area of corrections?
+            isnull_comp = IsNull(minmax_ar_comparison)
+            thresholded_comp = (minmax_ar_comparison < 500) & (minmax_ar_comparison > 20)
+            fs_comp_sum = FocalStatistics(thresholded_comp, NbrRectangle(5,5, 'CELL'), 'SUM')
+            fs_comp_sum_fixed = Con(isnull_comp, 0, fs_comp_sum)
+            fs_filter_threshold = 2
+            fs_comp_sum_fixed_gt_threshold = fs_comp_sum_fixed > fs_filter_threshold
+            # found major corrections, now what are the exact corrections (filter to fs 'mask', get only lower)
+            all_differences_in_filter = Con(fs_comp_sum_fixed_gt_threshold, minmax_ar_comparison)
+            only_decreases = all_differences_in_filter > 0
+            only_decreases_extract = ExtractByAttributes(all_differences_in_filter, 'VALUE > 0')
 ##                only_decreases_no_nulls = IsNull(only_decreases_extract)
-                decreases_as_0_no_nulls = IsNull(only_decreases_extract)
+            decreases_as_0_no_nulls = IsNull(only_decreases_extract)
 ##                only_lower_spots2 = Con(only_decreases_no_nulls, tElevRaster, arMinFileRaster)
-                only_lower_spots2 = Con(decreases_as_0_no_nulls, tElevRaster, arMinFileRaster)
-                only_lower_spots2.save(opj(sgdb, 'alt_no_low_spots'))
+            only_lower_spots2 = Con(decreases_as_0_no_nulls, tElevRaster, arMinFileRaster)
+            only_lower_spots2.save(opj(sgdb, 'alt_no_low_spots'))
+
+            thin_recoded_elevation = Con(recodes, thin_min_el, only_lower_spots2)
+            only_lower_spots3 = Con(decreases_as_0_no_nulls, only_lower_spots2, thin_recoded_elevation)
+            only_lower_spots3.save(opj(sgdb, 'only_lower_spots3'))
 
 
-                # 2 meter stuff - 2 meter because that's twice the recommended resolution of USGS QL2 lidar, this helps reduce NoData holes due to flight track variations
-                checkout_path = 'E:\\DEP_Checkout'
-                cylo_dep_path = 'M:\\DEP'
+            # 2 meter stuff - 2 meter because that's twice the recommended resolution of USGS QL2 lidar, this helps reduce NoData holes due to flight track variations
+            checkout_path = 'E:\\DEP_Checkout'
+            cylo_dep_path = 'M:\\DEP'
 
-                if os.path.isdir(cylo_dep_path):
-                    log.info('cylo_dep_path exists, using it')
-                    firstReturnMaxFile=firstReturnMaxFile.replace(checkout_path, cylo_dep_path)
-                    bareEarthMinFile=bareEarthMinFile.replace(checkout_path, cylo_dep_path)
+            if os.path.isdir(cylo_dep_path):
+                log.info('cylo_dep_path exists, using it')
+                firstReturnMaxFile=firstReturnMaxFile.replace(checkout_path, cylo_dep_path)
+                bareEarthMinFile=bareEarthMinFile.replace(checkout_path, cylo_dep_path)
 
-                # determine where to make the above changes (or replace with focal statistics)
-                if proc_size < 2:
-                    firstReturnMaxFile_2x = firstReturnMaxFile.replace('1m', '2m')#'M:\\DEP\\LiDAR_Current\\surf_el_Lib\\07080105\\fr_max_2m_070801050202.tif'
-                    if not arcpy.Exists(firstReturnMaxFile_2x):
-                        firstReturnMaxFile_2x_result = arcpy.Resample_management(firstReturnMaxFile, firstReturnMaxFile_2x, '2', 'BILINEAR')
-                    bareEarthMinFile_2x = bareEarthMinFile.replace('1m', '2m')#'M:\\DEP\\LiDAR_Current\\surf_el_Lib\\07080105\\be_min_2m_070801050202.tif'
-                    if not arcpy.Exists(bareEarthMinFile_2x):
-                        bareEarthMinFile_2x_result = arcpy.Resample_management(bareEarthMinFile, bareEarthMinFile_2x, '2', 'BILINEAR')
-                    # bareEarthMinFile = bareEarthMinFile.replace('1m', '2m')#'M:\\DEP\\LiDAR_Current\\surf_el_Lib\\07080105\\be_min_2m_070801050202.tif'
-                elif proc_size >= 2:
-                    firstReturnMaxFile_2x = firstReturnMaxFile
-                    bareEarthMinFile_2x = bareEarthMinFile
-                else:
-                    log.warning('proc_size is less than 1, this is unexpected')
+            # determine where to make the above changes (or replace with focal statistics)
+            if proc_size < 2:
+                firstReturnMaxFile_2x = firstReturnMaxFile.replace('1m', '2m')#'M:\\DEP\\LiDAR_Current\\surf_el_Lib\\07080105\\fr_max_2m_070801050202.tif'
+                if not arcpy.Exists(firstReturnMaxFile_2x):
+                    firstReturnMaxFile_2x_result = arcpy.Resample_management(firstReturnMaxFile, firstReturnMaxFile_2x, '2', 'BILINEAR')
+                bareEarthMinFile_2x = bareEarthMinFile.replace('1m', '2m')#'M:\\DEP\\LiDAR_Current\\surf_el_Lib\\07080105\\be_min_2m_070801050202.tif'
+                if not arcpy.Exists(bareEarthMinFile_2x):
+                    bareEarthMinFile_2x_result = arcpy.Resample_management(bareEarthMinFile, bareEarthMinFile_2x, '2', 'BILINEAR')
+                # bareEarthMinFile = bareEarthMinFile.replace('1m', '2m')#'M:\\DEP\\LiDAR_Current\\surf_el_Lib\\07080105\\be_min_2m_070801050202.tif'
+            elif proc_size >= 2:
+                firstReturnMaxFile_2x = firstReturnMaxFile
+                bareEarthMinFile_2x = bareEarthMinFile
+            else:
+                log.warning('proc_size is less than 1, this is unexpected')
 
-                firstReturnMax2xRaster = arcpy.Raster(firstReturnMaxFile_2x)
-                bareEarthReturnMin2xRaster = arcpy.Raster(bareEarthMinFile_2x)
+            firstReturnMax2xRaster = arcpy.Raster(firstReturnMaxFile_2x)
+            bareEarthReturnMin2xRaster = arcpy.Raster(bareEarthMinFile_2x)
 
-                arcpy.env.cellSize = firstReturnMax2xRaster#firstReturnMaxFile#tElevFile#_Xm#demListVal
-                log.info(f'cellSize has been set to: {arcpy.env.cellSize}')
-                arcpy.env.extent = firstReturnMax2xRaster#tElevFile_Xm
-                arcpy.env.mask = tElevRaster#firstReturnMax2xRaster#
+            arcpy.env.cellSize = firstReturnMax2xRaster#firstReturnMaxFile#tElevFile#_Xm#demListVal
+            log.info(f'cellSize has been set to: {arcpy.env.cellSize}')
+            arcpy.env.extent = firstReturnMax2xRaster#tElevFile_Xm
+            arcpy.env.mask = tElevRaster#firstReturnMax2xRaster#
 
-                hag_2nd = firstReturnMax2xRaster - bareEarthReturnMin2xRaster
-                hag_is_null = IsNull(hag_2nd)#IsNull
-                hag_only_null_with_ponds = Con(hag_is_null, 1)
-                hag_only_null = Con(water_only_is_null, hag_only_null_with_ponds)
+            hag_2nd = firstReturnMax2xRaster - bareEarthReturnMin2xRaster
+            hag_is_null = IsNull(hag_2nd)#IsNull
+            hag_only_null_with_ponds = Con(hag_is_null, 1)
+            hag_only_null = Con(water_only_is_null, hag_only_null_with_ponds)
 
-                # filter data gaps for replacement only non-flat water nulls?
-                # can also filter out the river flattening polygons
+            # filter data gaps for replacement only non-flat water nulls?
+            # can also filter out the river flattening polygons
 
-                hag_nbr_size = 3
-                fs_3x3_hag_only_null = FocalStatistics(hag_only_null, NbrRectangle(hag_nbr_size, hag_nbr_size, 'CELL'), 'SUM')
-                remove_gaps_mask = fs_3x3_hag_only_null > (hag_nbr_size * hag_nbr_size / 2)
-                # throw out hag_only_shrink on from above
-                either_hag_gap_mask = remove_gaps_mask | hag_is_null
-                hag_null_no_little_gaps = Con(either_hag_gap_mask, 1)
-                hag_only_null.save(opj(sgdb, 'hag_only_null'))
-                hag_null_no_little_gaps.save(opj(sgdb, 'hag_null_no_little_gaps'))
+            hag_nbr_size = 3
+            fs_3x3_hag_only_null = FocalStatistics(hag_only_null, NbrRectangle(hag_nbr_size, hag_nbr_size, 'CELL'), 'SUM')
+            remove_gaps_mask = fs_3x3_hag_only_null > (hag_nbr_size * hag_nbr_size / 2)
+            # throw out hag_only_shrink on from above
+            either_hag_gap_mask = remove_gaps_mask | hag_is_null
+            hag_null_no_little_gaps = Con(either_hag_gap_mask, 1)
+            hag_only_null.save(opj(sgdb, 'hag_only_null'))
+            hag_null_no_little_gaps.save(opj(sgdb, 'hag_null_no_little_gaps'))
 
-                x_shrink_expand = 1
-                hag_null_shrink = Shrink(hag_null_no_little_gaps, x_shrink_expand, 1)
-                hag_null_expand = Expand(hag_null_shrink, x_shrink_expand, 1)
+            x_shrink_expand = 1
+            hag_null_shrink = Shrink(hag_null_no_little_gaps, x_shrink_expand, 1)
+            hag_null_expand = Expand(hag_null_shrink, x_shrink_expand, 1)
 
-                # remove small no data regions, but then recover the small ones near the larger ones
-                hag_null_no_little_gaps_rg = RegionGroup(hag_null_expand, 'EIGHT')
-                area_threshold = str(12 / float(hag_null_no_little_gaps_rg.meanCellHeight) ** 2)
-                hag_null_no_little_biggerThanAreaThresh = Con(hag_null_no_little_gaps_rg, 1, 0, '"Count" * ' + str(float(hag_null_no_little_gaps_rg.meanCellHeight) ** 2) + ' > ' + area_threshold)
-                fst9_hag_rg_sum = FocalStatistics(hag_null_no_little_biggerThanAreaThresh, arcpy.sa.NbrRectangle(9, 9, "CELL"), "SUM")
-                fst9_hag_rg_sum.save(opj(sgdb, 'fst9_sum'))
-                little_near_big = Con(fst9_hag_rg_sum > 0, hag_null_no_little_biggerThanAreaThresh)
-                little_near_big_is_null = IsNull(little_near_big)
-                little_near_big_is_null.save(opj(sgdb, 'lnb'))
-                little_near_big_1s = little_near_big_is_null < 1
+            # remove small no data regions, but then recover the small ones near the larger ones
+            hag_null_no_little_gaps_rg = RegionGroup(hag_null_expand, 'EIGHT')
+            area_threshold = str(12 / float(hag_null_no_little_gaps_rg.meanCellHeight) ** 2)
+            hag_null_no_little_biggerThanAreaThresh = Con(hag_null_no_little_gaps_rg, 1, 0, '"Count" * ' + str(float(hag_null_no_little_gaps_rg.meanCellHeight) ** 2) + ' > ' + area_threshold)
+            fst9_hag_rg_sum = FocalStatistics(hag_null_no_little_biggerThanAreaThresh, arcpy.sa.NbrRectangle(9, 9, "CELL"), "SUM")
+            fst9_hag_rg_sum.save(opj(sgdb, 'fst9_sum'))
+            little_near_big = Con(fst9_hag_rg_sum > 0, hag_null_no_little_biggerThanAreaThresh)
+            little_near_big_is_null = IsNull(little_near_big)
+            little_near_big_is_null.save(opj(sgdb, 'lnb'))
+            little_near_big_1s = little_near_big_is_null < 1
 
-                if True:
-                                IN_RASTER     = little_near_big_1s#r"C:\data\regions.tif"          # raster with region cells
-                                REGION_VALUE  = 1                               # cell value that marks a region
-                                CELLS         = 3                               # expand/shrink distance in cells
-                                CONNECTIVITY  = "FOUR"                         # "FOUR" or "EIGHT"
-                                OUT_CONNECTED = opj(sgdb, 'connected_regions6')#r"C:\data\out.gdb\connected_regions"
-                                OUT_BRIDGES   = opj(sgdb, 'bridge_cells6')#r"C:\data\out.gdb\bridge_cells"  # set to None to skip
-                                connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, OUT_CONNECTED, OUT_BRIDGES)
-                                
-                out_connected_rg = RegionGroup(OUT_CONNECTED, 'EIGHT')
+            if True:
+                            IN_RASTER     = little_near_big_1s#r"C:\data\regions.tif"          # raster with region cells
+                            REGION_VALUE  = 1                               # cell value that marks a region
+                            CELLS         = 3                               # expand/shrink distance in cells
+                            CONNECTIVITY  = "FOUR"                         # "FOUR" or "EIGHT"
+                            OUT_CONNECTED = opj(sgdb, 'connected_regions6')#r"C:\data\out.gdb\connected_regions"
+                            OUT_BRIDGES   = opj(sgdb, 'bridge_cells6')#r"C:\data\out.gdb\bridge_cells"  # set to None to skip
+                            connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, OUT_CONNECTED, OUT_BRIDGES)
+                            
+            out_connected_rg = RegionGroup(OUT_CONNECTED, 'EIGHT')
 
-                demListVal = str(int(proc_size*2))
-                low_neighbors_range_gt1pt0 = fillTif.replace(checkout_path, cylo_dep_path).replace('elev_TLib_mnmx18', 'deriv_Lib_mnmx18').replace(os.path.basename(fillTif), 'low_nbrs_' + demListVal + 'm_' + huc12 + '.tif')
-                tElevFile_XmPre = fillTif.replace('1m', '2m')
-                tElevFile_Xm = tElevFile_XmPre.replace(checkout_path.replace(os.sep, os.altsep),cylo_dep_path.replace(os.sep, os.altsep))
+            demListVal = str(int(proc_size*2))
+            low_neighbors_range_gt1pt0 = fillTif.replace(checkout_path, cylo_dep_path).replace('elev_TLib_mnmx18', 'deriv_Lib_mnmx18').replace(os.path.basename(fillTif), 'low_nbrs_' + demListVal + 'm_' + huc12 + '.tif')
+            tElevFile_XmPre = fillTif.replace('1m', '2m')
+            tElevFile_Xm = tElevFile_XmPre.replace(checkout_path.replace(os.sep, os.altsep),cylo_dep_path.replace(os.sep, os.altsep))
 
-                hag_null_ditches = ExtractByMask(low_neighbors_range_gt1pt0, hag_null_no_little_gaps)
-                connected_rg_sum = ZonalStatistics(out_connected_rg, 'VALUE', hag_null_ditches, 'SUM')
-                # tElevFile_Xm = fillTif.replace('1m', '2m')
-                tElevRaster_2m = arcpy.Raster(tElevFile_Xm)
-                all_1s = tElevRaster_2m > 0
-                connected_rg_total = ZonalStatistics(out_connected_rg, 'VALUE', all_1s, 'SUM')
-                sum_total_ratio = connected_rg_sum/connected_rg_total
-                sum_total_ratio.save(opj(sgdb, 'sum_total_ratio'))
-                sum_total_thresh = 0.012
-                lakes_rivers_connected_rg = Con(sum_total_ratio > sum_total_thresh, 1)#out_connected_rg)
-                # now test this for big differences - that determines whether to use neighborhood or ar_min
+            hag_null_ditches = ExtractByMask(low_neighbors_range_gt1pt0, hag_null_no_little_gaps)
+            connected_rg_sum = ZonalStatistics(out_connected_rg, 'VALUE', hag_null_ditches, 'SUM')
+            # tElevFile_Xm = fillTif.replace('1m', '2m')
+            tElevRaster_2m = arcpy.Raster(tElevFile_Xm)
+            all_1s = tElevRaster_2m > 0
+            connected_rg_total = ZonalStatistics(out_connected_rg, 'VALUE', all_1s, 'SUM')
+            sum_total_ratio = connected_rg_sum/connected_rg_total
+            sum_total_ratio.save(opj(sgdb, 'sum_total_ratio'))
+            sum_total_thresh = 0.012
+            lakes_rivers_connected_rg = Con(sum_total_ratio > sum_total_thresh, 1)#out_connected_rg)
+            # now test this for big differences - that determines whether to use neighborhood or ar_min
 
 
 
-                hag_only_shrink = Shrink(lakes_rivers_connected_rg, x_shrink_expand, 1)
+            hag_only_shrink = Shrink(lakes_rivers_connected_rg, x_shrink_expand, 1)
 ##                hag_only_shrink = Shrink(hag_null_no_little_gaps, x_shrink_expand, 1)
-                hag_only_expand = Expand(hag_only_shrink, x_shrink_expand, 1)
-                hag_null_expand_rg = RegionGroup(hag_only_expand)
-                hag_null_expand_rg.save(opj(sgdb, 'hag_null_expand_rg'))
-                zs_rg_all_sum = ZonalStatistics(hag_null_expand_rg, 'Value', hag_null_no_little_gaps, 'SUM')
-                zs_rg_all_sum.save(opj(sgdb, 'zs_rg_all_sum'))
-                house_threshold = 120
-                zs_rg_all_sum_bigger_than_house = Con(zs_rg_all_sum > house_threshold, zs_rg_all_sum)
+            hag_only_expand = Expand(hag_only_shrink, x_shrink_expand, 1)
+            hag_null_expand_rg = RegionGroup(hag_only_expand)
+            hag_null_expand_rg.save(opj(sgdb, 'hag_null_expand_rg'))
+            zs_rg_all_sum = ZonalStatistics(hag_null_expand_rg, 'Value', hag_null_no_little_gaps, 'SUM')
+            zs_rg_all_sum.save(opj(sgdb, 'zs_rg_all_sum'))
+            house_threshold = 120
+            zs_rg_all_sum_bigger_than_house = Con(zs_rg_all_sum > house_threshold, zs_rg_all_sum)
 ####                zs_rg_bigdif_sum = ZonalStatistics(hag_null_expand_rg, 'Value', only_decreases_recode, 'SUM')
-                decreases_as_1_else_0 = Con(decreases_as_0_no_nulls, 0, 1)
-                zs_rg_bigdif_sum = ZonalStatistics(hag_null_expand_rg, 'Value', decreases_as_1_else_0, 'SUM')
-                big_neg_dif_fraction = zs_rg_bigdif_sum / zs_rg_all_sum_bigger_than_house
+            decreases_as_1_else_0 = Con(decreases_as_0_no_nulls, 0, 1)
+            zs_rg_bigdif_sum = ZonalStatistics(hag_null_expand_rg, 'Value', decreases_as_1_else_0, 'SUM')
+            big_neg_dif_fraction = zs_rg_bigdif_sum / zs_rg_all_sum_bigger_than_house
 ##                ar_big_fraction_gt_02 = big_neg_dif_fraction > 0.02
 
-                ar_fraction_values_gt_0 = Con(big_neg_dif_fraction > 0.0, big_neg_dif_fraction)
-                ar_fraction_values_gt_0.save(opj(sgdb, 'ar_val_gt_0'))
+            ar_fraction_values_gt_0 = Con(big_neg_dif_fraction > 0.0, big_neg_dif_fraction)
+            ar_fraction_values_gt_0.save(opj(sgdb, 'ar_val_gt_0'))
 
 
-                # expand_hag_null_no_gaps = Expand(hag_null_no_little_gaps, x_shrink_expand, 1)
-                # expand_hag_null_rg = RegionGroup(expand_hag_null_no_gaps)
-                # expand_hag_null_rg.save(opj(sgdb, 'expand_hag_null_rg'))
+            # expand_hag_null_no_gaps = Expand(hag_null_no_little_gaps, x_shrink_expand, 1)
+            # expand_hag_null_rg = RegionGroup(expand_hag_null_no_gaps)
+            # expand_hag_null_rg.save(opj(sgdb, 'expand_hag_null_rg'))
 
-                x_fs = 25
-                allReturnsMinFile2mPre = allReturnMinFile.replace('1m', '2m')
-                allReturnsMinFile2m = allReturnsMinFile2mPre.replace(checkout_path.replace(os.sep, os.altsep),cylo_dep_path.replace(os.sep, os.altsep))
-                fs_min_el = FocalStatistics(allReturnsMinFile2m, NbrRectangle(x_fs, x_fs, 'CELL'), 'MINIMUM')
-                resampled_fs_min_el_1m = arcpy.Resample_management(fs_min_el, opj(sgdb, 'resampled_fs_min_el_1m_' + huc12), '1', 'BILINEAR')
-                resampled_only_lower_spots2_1m = arcpy.Resample_management(only_lower_spots2, opj(sgdb, 'resampled_only_lower_el_1m_' + huc12), '1', 'BILINEAR')
+            x_fs = 25
+            allReturnsMinFile2mPre = allReturnMinFile.replace('1m', '2m')
+            allReturnsMinFile2m = allReturnsMinFile2mPre.replace(checkout_path.replace(os.sep, os.altsep),cylo_dep_path.replace(os.sep, os.altsep))
+            fs_min_el = FocalStatistics(allReturnsMinFile2m, NbrRectangle(x_fs, x_fs, 'CELL'), 'MINIMUM')
+            resampled_fs_min_el_1m = arcpy.Resample_management(fs_min_el, opj(sgdb, 'resampled_fs_min_el_1m_' + huc12), '1', 'BILINEAR')
+            resampled_only_lower_spots3_1m = arcpy.Resample_management(only_lower_spots3, opj(sgdb, 'resampled_only_lower_el_1m_' + huc12), '1', 'BILINEAR')
 
-                # now back to 1 meters
-                arcpy.env.extent = pitFilledDEM#tElevFile
-                arcpy.env.mask = pitFilledDEM#tElevFile
-                arcpy.env.cellSize = pitFilledDEM#tElevFile
-                log.info(f'cellSize has been set to: {arcpy.env.cellSize}')
-                reinterp_or_armin_thresh = 0.1#0.125#0.5
-                keep_armin_or_fs_min_el = ar_fraction_values_gt_0 > reinterp_or_armin_thresh
-                keep_armin_or_fs_min_el.save(opj(sgdb, 'keep_armin_or_fs'))
-                # filter this to just the areas in the osm waterways buffer, these are the areas we want to fix
-                keep_armin_or_fs_min_el_near_waterways = Con(stream_modification_area, keep_armin_or_fs_min_el)
+            # now back to 1 meters
+            arcpy.env.extent = pitFilledDEM#tElevFile
+            arcpy.env.mask = pitFilledDEM#tElevFile
+            arcpy.env.cellSize = pitFilledDEM#tElevFile
+            log.info(f'cellSize has been set to: {arcpy.env.cellSize}')
+            reinterp_or_armin_thresh = 0.1#0.125#0.5
+            keep_armin_or_fs_min_el = ar_fraction_values_gt_0 > reinterp_or_armin_thresh
+            keep_armin_or_fs_min_el.save(opj(sgdb, 'keep_armin_or_fs'))
+            # filter this to just the areas in the osm waterways buffer, these are the areas we want to fix
+            keep_armin_or_fs_min_el_near_waterways = Con(stream_modification_area, keep_armin_or_fs_min_el)
 
-                new_void_els = Con(keep_armin_or_fs_min_el_near_waterways, resampled_only_lower_spots2_1m, resampled_fs_min_el_1m)
-                new_void_els.save(opj(sgdb, 'new_void_els'))
-                isnull_new_void_els = IsNull(new_void_els)
-                better_el_in_voids = Con(isnull_new_void_els, resampled_only_lower_spots2_1m, new_void_els)
-                better_el_in_voids.save(opj(sgdb, 'better_el_voids'))
-                log.info(f'---Finished resample to fix BE ground misses')
+            new_void_els = Con(keep_armin_or_fs_min_el_near_waterways, resampled_only_lower_spots3_1m, resampled_fs_min_el_1m)
+            new_void_els.save(opj(sgdb, 'new_void_els'))
+            isnull_new_void_els = IsNull(new_void_els)
+            better_el_in_voids = Con(isnull_new_void_els, resampled_only_lower_spots3_1m, new_void_els)
+            better_el_in_voids.save(opj(sgdb, 'better_el_voids'))
+            log.info(f'---Finished resample to fix BE ground misses')
 
-                # future idea: use NdRegions to find the voids that need to be fixed, and then use the fs_min_el to fill in the voids, but only where the fs_min_el is lower than the pitfilled DEM
+            # future idea: use NdRegions to find the voids that need to be fixed, and then use the fs_min_el to fill in the voids, but only where the fs_min_el is lower than the pitfilled DEM
+
+            # future idea: use the first return voids near the 'decreases_as_0_no_nulls' to find the voids that need to be fixed, and then use a closer fs_min_el to fill in the voids
 
 
 
@@ -1263,30 +1305,25 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
     #             else:
     #                 ndAllFixedDEM = flatPondDEM
-                ndAllFixedDEM = flatPondDEM
-                    
-                ndAllFixedDEM_fd = FlowDirection(ndAllFixedDEM)
-                ndAllFixedDEM_fa = FlowAccumulation(ndAllFixedDEM_fd)
-                fa_gt_20ac = ExtractByAttributes(ndAllFixedDEM_fa, 'VALUE > ' + str(20*4047 / pow(proc_size, 2)))
-                fa_gt_20ac_int = Int(fa_gt_20ac)
-                stf = StreamToFeature(fa_gt_20ac_int, ndAllFixedDEM_fd, opj(sgdb, 'nd_streams2'))
+            ndAllFixedDEM = better_el_in_voids#flatPondDEM
+                
+            ndAllFixedDEM_fd = FlowDirection(ndAllFixedDEM)
+            ndAllFixedDEM_fa = FlowAccumulation(ndAllFixedDEM_fd)
+            fa_gt_20ac = ExtractByAttributes(ndAllFixedDEM_fa, 'VALUE > ' + str(20*4047 / pow(proc_size, 2)))
+            fa_gt_20ac_int = Int(fa_gt_20ac)
+            stf = StreamToFeature(fa_gt_20ac_int, ndAllFixedDEM_fd, opj(sgdb, 'nd_streams2'))
 
-                ## check to see if DEM is 'right' size compared to pitfill DEM area, before save
-                vfArea = ZonalGeometry(Con(IsNull(flatPondDEM) == 0, 1), 'VALUE', 'AREA')
-                pfArea = ZonalGeometry(Con(IsNull(fillTif) == 0, 1), 'VALUE', 'AREA')
-                areaRatio = vfArea.maximum / pfArea.maximum
-                try:
-                    assert(areaRatio >= 0.97),'VoidFixed DEM failed area data check'
-                    df.create_needed_dirs_and_gdbs(voidFixTif, log)
-                    ndAllFixedDEM.save(voidFixTif)
-                    gdbCopy = arcpy.CopyRaster_management(ndAllFixedDEM, opj(sgdb, os.path.splitext(ndAllFixedDEM.name)[0]))
-                except AssertionError:
-                    log.error('VoidFixed DEM failed area data check', exc_info = True)
-
-
-
-            else:
-                log.warning('WARNING - Insufficient Return DEM')
+            ## check to see if DEM is 'right' size compared to pitfill DEM area, before save
+            vfArea = ZonalGeometry(Con(IsNull(flatPondDEM) == 0, 1), 'VALUE', 'AREA')
+            pfArea = ZonalGeometry(Con(IsNull(fillTif) == 0, 1), 'VALUE', 'AREA')
+            areaRatio = vfArea.maximum / pfArea.maximum
+            try:
+                assert(areaRatio >= 0.97),'VoidFixed DEM failed area data check'
+                df.create_needed_dirs_and_gdbs(voidFixTif, log)
+                ndAllFixedDEM.save(voidFixTif)
+                gdbCopy = arcpy.CopyRaster_management(ndAllFixedDEM, opj(sgdb, os.path.splitext(ndAllFixedDEM.name)[0]))
+            except AssertionError:
+                log.error('VoidFixed DEM failed area data check', exc_info = True)
 
         else:
             log.warning('WARNING - No Return DEM')
