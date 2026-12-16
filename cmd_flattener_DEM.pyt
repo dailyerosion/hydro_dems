@@ -565,6 +565,9 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
         bestestDEM = pitFilledDEM
 
+        ar_sgdb_copy = arcpy.CopyRaster_management(allReturnMinFile, opj(sgdb, os.path.splitext(os.path.basename(allReturnMinFile))[0]))
+        allReturnMinDEM = Raster(ar_sgdb_copy)
+
         rect3x3Nbr = NbrRectangle(3, 3, 'CELL')
         circle3Nbr = NbrCircle(3, 'CELL')
 
@@ -888,13 +891,16 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 osm_water = arcpy.Clip_analysis(input_water, buf_1km, opj(sgdb, 'water'))
                 osm_water5K = arcpy.Clip_analysis(input_water, buf_5km, opj(sgdb, 'water5K'))
 
-                water_only_polys_draft = arcpy.analysis.Select(osm_water, 'just_water', "natural = 'water' OR natural = 'reservoir'")
+                no_rivers_polys_draft = arcpy.analysis.Select(osm_water, 'just_water4', "(natural = 'water' OR natural = 'reservoir') and (other_tags NOT LIKE '%river%' OR other_tags IS NULL)")
 ##                water_only_polys_draft = arcpy.analysis.Select(osm_water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
+                water_only_polys_draft = arcpy.Buffer_analysis(no_rivers_polys_draft, opj(sgdb, 'water_only_polys_draft'), buffer_distance_or_field = '10 METERS')
+                water_only_ptr = arcpy.PolygonToRaster_conversion(water_only_polys_draft, 'BUFF_DIST', opj(sgdb, 'water_only_raster'), cellsize = proc_size)
+                water_only_is_null = IsNull(water_only_ptr)
                 df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
                 arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
                 water_only_desc = arcpy.da.Describe(water_only_polys_draft)
                 arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
-                lakes_thin = Thin(breaks_lakes_raster)
+                # lakes_thin = Thin(breaks_lakes_raster)
 
                 ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
                 only_osm_water = arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
@@ -964,11 +970,12 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 arcpy.env.cellSize = firstReturnMax2xRaster#firstReturnMaxFile#tElevFile#_Xm#demListVal
                 log.info(f'cellSize has been set to: {arcpy.env.cellSize}')
                 arcpy.env.extent = firstReturnMax2xRaster#tElevFile_Xm
-                arcpy.env.mask = tElevFile_Xm#firstReturnMax2xRaster#
+                arcpy.env.mask = tElevRaster#firstReturnMax2xRaster#
 
                 hag_2nd = firstReturnMax2xRaster - bareEarthReturnMin2xRaster
                 hag_is_null = IsNull(hag_2nd)#IsNull
-                hag_only_null = Con(hag_is_null, 1)
+                hag_only_null_with_ponds = Con(hag_is_null, 1)
+                hag_only_null = Con(water_only_is_null, hag_only_null_with_ponds)
 
                 # filter data gaps for replacement only non-flat water nulls?
                 # can also filter out the river flattening polygons
@@ -982,12 +989,17 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 hag_only_null.save(opj(sgdb, 'hag_only_null'))
                 hag_null_no_little_gaps.save(opj(sgdb, 'hag_null_no_little_gaps'))
 
+                x_shrink_expand = 1
+                hag_null_shrink = Shrink(hag_null_no_little_gaps, x_shrink_expand, 1)
+                hag_null_expand = Expand(hag_null_shrink, x_shrink_expand, 1)
 
-                hag_null_no_little_gaps_rg = RegionGroup(hag_null_no_little_gaps)
-                hag_null_no_little_biggerThanAreaThresh = Con(hag_null_no_little_gaps_rg, 1, 0, '"Count" * ' + str(float(hag_null_no_little_gaps_rg.meanCellHeight) ** 2) + ' > ' + str(4))#area_threshold))
-                fst7_hag_rg_sum = FocalStatistics(hag_null_no_little_biggerThanAreaThresh, arcpy.sa.NbrRectangle(7, 7, "CELL"), "SUM")
-                fst7_hag_rg_sum.save(opj(sgdb, 'fst7_sum'))
-                little_near_big = Con(fst7_hag_rg_sum > 0, hag_null_no_little_biggerThanAreaThresh)
+                # remove small no data regions, but then recover the small ones near the larger ones
+                hag_null_no_little_gaps_rg = RegionGroup(hag_null_expand, 'EIGHT')
+                area_threshold = str(12 / float(hag_null_no_little_gaps_rg.meanCellHeight) ** 2)
+                hag_null_no_little_biggerThanAreaThresh = Con(hag_null_no_little_gaps_rg, 1, 0, '"Count" * ' + str(float(hag_null_no_little_gaps_rg.meanCellHeight) ** 2) + ' > ' + area_threshold)
+                fst9_hag_rg_sum = FocalStatistics(hag_null_no_little_biggerThanAreaThresh, arcpy.sa.NbrRectangle(9, 9, "CELL"), "SUM")
+                fst9_hag_rg_sum.save(opj(sgdb, 'fst9_sum'))
+                little_near_big = Con(fst9_hag_rg_sum > 0, hag_null_no_little_biggerThanAreaThresh)
                 little_near_big_is_null = IsNull(little_near_big)
                 little_near_big_is_null.save(opj(sgdb, 'lnb'))
                 little_near_big_1s = little_near_big_is_null < 1
@@ -995,14 +1007,13 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 if True:
                                 IN_RASTER     = little_near_big_1s#r"C:\data\regions.tif"          # raster with region cells
                                 REGION_VALUE  = 1                               # cell value that marks a region
-                                CELLS         = 4                               # expand/shrink distance in cells
+                                CELLS         = 3                               # expand/shrink distance in cells
                                 CONNECTIVITY  = "EIGHT"                         # "FOUR" or "EIGHT"
                                 OUT_CONNECTED = opj(sgdb, 'connected_regions6')#r"C:\data\out.gdb\connected_regions"
                                 OUT_BRIDGES   = opj(sgdb, 'bridge_cells6')#r"C:\data\out.gdb\bridge_cells"  # set to None to skip
                                 connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, OUT_CONNECTED, OUT_BRIDGES)
-
                                 
-                out_connected_rg = RegionGroup(OUT_CONNECTED)
+                out_connected_rg = RegionGroup(OUT_CONNECTED, 'EIGHT')
 
                 demListVal = str(int(proc_size*2))
                 low_neighbors_range_gt1pt0 = fillTif.replace(checkout_path, cylo_dep_path).replace('elev_TLib_mnmx18', 'deriv_Lib_mnmx18').replace(os.path.basename(fillTif), 'low_nbrs_' + demListVal + 'm_' + huc12 + '.tif')
@@ -1023,8 +1034,6 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
 
 
-    
-                x_shrink_expand = 1
                 hag_only_shrink = Shrink(lakes_rivers_connected_rg, x_shrink_expand, 1)
 ##                hag_only_shrink = Shrink(hag_null_no_little_gaps, x_shrink_expand, 1)
                 hag_only_expand = Expand(hag_only_shrink, x_shrink_expand, 1)
@@ -1044,9 +1053,9 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 ar_fraction_values_gt_0.save(opj(sgdb, 'ar_val_gt_0'))
 
 
-                expand_hag_null_no_gaps = Expand(hag_null_no_little_gaps, x_shrink_expand, 1)
-                expand_hag_null_rg = RegionGroup(expand_hag_null_no_gaps)
-                expand_hag_null_rg.save(opj(sgdb, 'expand_hag_null_rg'))
+                # expand_hag_null_no_gaps = Expand(hag_null_no_little_gaps, x_shrink_expand, 1)
+                # expand_hag_null_rg = RegionGroup(expand_hag_null_no_gaps)
+                # expand_hag_null_rg.save(opj(sgdb, 'expand_hag_null_rg'))
 
                 x_fs = 25
                 allReturnsMinFile2mPre = allReturnMinFile.replace('1m', '2m')
