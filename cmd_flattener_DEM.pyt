@@ -913,9 +913,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             # thin_recode_area3 = Con(decreases_nearby, fr_void_thin_CONNECTED)
 
             recodes = fr_void_thin_CONNECTED_t_f | fr_void_thin_BRIDGES_t_f | fr_connected_voids_thin
-            fs_7x7_min_el = FocalStatistics(allReturnsMinFile2m, rect7x7Nbr, 'MINIMUM')
-            thin_min_el = Con(recodes, fs_7x7_min_el)
-
+            log.info('recodes saved')
 
 
 ##    ####----------------------------------------------------------------------------
@@ -975,9 +973,13 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             only_lower_spots2 = Con(decreases_as_0_no_nulls, tElevRaster, arMinFileRaster)
             only_lower_spots2.save(opj(sgdb, 'alt_no_low_spots'))
 
+            fs_7x7_min_el = FocalStatistics(only_lower_spots2, rect7x7Nbr, 'MINIMUM')
+            thin_min_el = Con(recodes, fs_7x7_min_el)
+
             thin_recoded_elevation = Con(recodes, thin_min_el, only_lower_spots2)
             only_lower_spots3 = Con(decreases_as_0_no_nulls, only_lower_spots2, thin_recoded_elevation)
             only_lower_spots3.save(opj(sgdb, 'only_lower_spots3'))
+            log.info('only_lower_spots3 saved')
 
 
             # 2 meter stuff - 2 meter because that's twice the recommended resolution of USGS QL2 lidar, this helps reduce NoData holes due to flight track variations
@@ -1043,6 +1045,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             little_near_big_is_null = IsNull(little_near_big)
             little_near_big_is_null.save(opj(sgdb, 'lnb'))
             little_near_big_1s = little_near_big_is_null < 1
+            log.info(f'---Finished little_near_big_1s')
 
             if True:
                             IN_RASTER     = little_near_big_1s#r"C:\data\regions.tif"          # raster with region cells
@@ -1091,6 +1094,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
             ar_fraction_values_gt_0 = Con(big_neg_dif_fraction > 0.0, big_neg_dif_fraction)
             ar_fraction_values_gt_0.save(opj(sgdb, 'ar_val_gt_0'))
+            log.info(f'---Finished ar_fraction_values_gt_0')
 
 
             # expand_hag_null_no_gaps = Expand(hag_null_no_little_gaps, x_shrink_expand, 1)
