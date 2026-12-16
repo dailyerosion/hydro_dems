@@ -882,8 +882,8 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 df.tryAddField(osm_waterways, count_field, 'LONG')
                 arcpy.CalculateField_management(osm_waterways, count_field, 99, 'PYTHON3')
 
-                osm_waterway_buffer = arcpy.analysis.Buffer(osm_waterways, opj(sgdb, 'input_waterway_buffer'), buffer_distance_or_field = '25 METERS')
-                stream_modification_area = arcpy.PolygonToRaster_conversion(osm_waterway_buffer, count_field, opj(sgdb, 'stream_mod_area'), cellsize = proc_size)
+                osm_waterways_buffer = arcpy.analysis.Buffer(osm_waterways, opj(sgdb, 'input_waterway_buffer'), buffer_distance_or_field = '40 METERS')#25 METERS')
+                stream_modification_area = arcpy.PolygonToRaster_conversion(osm_waterways_buffer, count_field, opj(sgdb, 'stream_mod_area'), cellsize = proc_size)
 
     ##    ####----------------------------------------------------------------------------
                 # expected void areas - easy to flatten 
@@ -1008,7 +1008,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                                 IN_RASTER     = little_near_big_1s#r"C:\data\regions.tif"          # raster with region cells
                                 REGION_VALUE  = 1                               # cell value that marks a region
                                 CELLS         = 3                               # expand/shrink distance in cells
-                                CONNECTIVITY  = "EIGHT"                         # "FOUR" or "EIGHT"
+                                CONNECTIVITY  = "FOUR"                         # "FOUR" or "EIGHT"
                                 OUT_CONNECTED = opj(sgdb, 'connected_regions6')#r"C:\data\out.gdb\connected_regions"
                                 OUT_BRIDGES   = opj(sgdb, 'bridge_cells6')#r"C:\data\out.gdb\bridge_cells"  # set to None to skip
                                 connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, OUT_CONNECTED, OUT_BRIDGES)
@@ -1069,22 +1069,21 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 arcpy.env.mask = pitFilledDEM#tElevFile
                 arcpy.env.cellSize = pitFilledDEM#tElevFile
                 log.info(f'cellSize has been set to: {arcpy.env.cellSize}')
-                reinterp_or_armin_thresh = 0.5
+                reinterp_or_armin_thresh = 0.1#0.125#0.5
                 keep_armin_or_fs_min_el = ar_fraction_values_gt_0 > reinterp_or_armin_thresh
                 keep_armin_or_fs_min_el.save(opj(sgdb, 'keep_armin_or_fs'))
+                # filter this to just the areas in the osm waterways buffer, these are the areas we want to fix
+                keep_armin_or_fs_min_el_near_waterways = Con(stream_modification_area, keep_armin_or_fs_min_el)
 
-                new_void_els = Con(keep_armin_or_fs_min_el, resampled_only_lower_spots2_1m, resampled_fs_min_el_1m)
+                new_void_els = Con(keep_armin_or_fs_min_el_near_waterways, resampled_only_lower_spots2_1m, resampled_fs_min_el_1m)
                 new_void_els.save(opj(sgdb, 'new_void_els'))
                 isnull_new_void_els = IsNull(new_void_els)
                 better_el_in_voids = Con(isnull_new_void_els, resampled_only_lower_spots2_1m, new_void_els)
                 better_el_in_voids.save(opj(sgdb, 'better_el_voids'))
                 log.info(f'---Finished resample to fix BE ground misses')
 
-                # remove void areas from USGS 3DEP lake polygons, these are likely real water areas
+                # future idea: use NdRegions to find the voids that need to be fixed, and then use the fs_min_el to fill in the voids, but only where the fs_min_el is lower than the pitfilled DEM
 
-                # remove void areas from OSM waterbody and reservoir polygons, these are likely real water areas
-
-                # flatten and incise the USGS 3DEP river using Thin to drop the elevation along centerline 1 cm
 
 
 
