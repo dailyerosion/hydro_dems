@@ -651,11 +651,16 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 breaks_rivers_merge_no_stubs = arcpy.Merge_management([lines_not_touching_edges_copy, ends_to_keep], opj(sgdb, 'rivers_no_stubs'))
                 df.tryAddField(breaks_rivers_merge_no_stubs, count_field, 'LONG')
                 arcpy.CalculateField_management(breaks_rivers_merge_no_stubs, count_field, 5, 'PYTHON3')
-                breaks_rivers_raster = arcpy.PolygonToRaster_conversion(breaks_rivers_merge_no_stubs, count_field, opj(sgdb, 'breaks_rivers3'), cellsize = proc_size)
+                breaks_rivers_raster = arcpy.PolylineToRaster_conversion(breaks_rivers_merge_no_stubs, count_field, opj(sgdb, 'breaks_rivers3'), cellsize = proc_size)
 
-                incised_rivers = pitFilledDEM - Raster(breaks_rivers_thin)
+                incised_rivers = pitFilledDEM - Raster(breaks_rivers_raster)
                 incised_rivers.save(opj(sgdb, "incised_rivers"))
                 pitFilledDEM = incised_rivers
+            else:
+                incised_rivers = pitFilledDEM
+        else:
+            incised_rivers = pitFilledDEM - Raster(breaks_rivers_thin)
+
         if arcpy.Exists(breaks_lakes_path):
             if int(arcpy.GetCount_management(breaks_lakes_path)[0]) > 0:#arcpy.Exists(breaks_lakes_path):#breaks_lakes is not None:
                 df.tryAddField(breaks_lakes_result, count_field, 'LONG')
@@ -936,15 +941,15 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             water_only_polys_draft = arcpy.Buffer_analysis(no_rivers_polys_draft, opj(sgdb, 'water_only_polys_draft'), buffer_distance_or_field = '10 METERS')
             water_only_ptr = arcpy.PolygonToRaster_conversion(water_only_polys_draft, 'BUFF_DIST', opj(sgdb, 'water_only_raster'), cellsize = proc_size)
             water_only_is_null = IsNull(water_only_ptr)
-            df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
-            arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
-            water_only_desc = arcpy.da.Describe(water_only_polys_draft)
-            arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
-            # lakes_thin = Thin(breaks_lakes_raster)
+            # df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
+            # arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
+            # water_only_desc = arcpy.da.Describe(water_only_polys_draft)
+            # arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
+            # # lakes_thin = Thin(breaks_lakes_raster)
 
-            ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
-            only_osm_water = arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
-            osm_water_only_polys = arcpy.Select_analysis(only_osm_water, 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
+            # Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
+            # only_osm_water = arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
+            # osm_water_only_polys = arcpy.Select_analysis(only_osm_water, 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
 
             # find voids in the first return surface, determine which should be used to reinterpolate
             fr_voids = Con(firstCount0Ws == 0, 1, 0)
@@ -989,7 +994,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
 
 
-            # do comparison to figure out where all returns minimum is lower than the pitfilled DEM, and where the difference is significant
+            # do comparison to figure out where all returns minimum is lower than the incised_rivers/pitfilled DEM, and where the difference is significant
             tElevRaster = Raster(bestestDEM)
             arMinFileRaster = Raster(allReturnMinFile)
             minmax_ar_comparison = tElevRaster - arMinFileRaster
@@ -1024,8 +1029,14 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             fs_7x7_min_el = FocalStatistics(only_lower_spots2, rect7x7Nbr, 'MINIMUM')
             thin_min_el = Con(recodes, fs_7x7_min_el)
 
+            decreases_as_1_else_0_or_recodes = decreases_as_1_else_0 | recodes
+
+            # decreases_as_0_no_nulls_or_recodes = decreases_as_0_no_nulls | recodes
+            
             thin_recoded_elevation = Con(recodes, thin_min_el, only_lower_spots2)
-            only_lower_spots3 = Con(decreases_as_0_no_nulls, only_lower_spots2, thin_recoded_elevation)
+            # only_lower_spots3 = Con(decreases_as_0_no_nulls, only_lower_spots2, thin_recoded_elevation)
+            # only_lower_spots5 = Con(decreases_as_0_no_nulls_or_recodes, thin_recoded_elevation, incised_rivers)
+            only_lower_spots3 = Con(decreases_as_1_else_0_or_recodes, thin_recoded_elevation, incised_rivers)
             only_lower_spots3.save(opj(sgdb, 'only_lower_spots3'))
             log.info('only_lower_spots3 saved')
 
