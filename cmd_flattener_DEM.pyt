@@ -621,7 +621,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
                 breaks_list_fc.append(breaks_rivers_result)
                 breaks_rivers_thin = Thin(breaks_rivers_raster)
                 breaks_rivers_line = arcpy.RasterToPolyline_conversion(breaks_rivers_thin, opj(sgdb, 'breaks_rivers_thin_line'), 'ZERO', '0', 'NO_SIMPLIFY')
-                breaks_rivers_line_buffer = arcpy.Buffer_analysis(breaks_rivers_line, opj(sgdb, 'breaks_rivers_line_buffer'), '-2 METER')
+                breaks_rivers_line_buffer = arcpy.Buffer_analysis(breaks_rivers_result, opj(sgdb, 'breaks_rivers_neg_buffer'), '-2 METER')
                 edge_of_breaks_rivers = arcpy.analysis.Erase(breaks_rivers_result, breaks_rivers_line_buffer, opj(sgdb, 'breaks_rivers_edges'))
                 breaks_rivers_lines_layer = arcpy.MakeFeatureLayer_management(breaks_rivers_line, 'breaks_rivers_lines_layer')
                 lines_touching_edges = arcpy.SelectLayerByLocation_management(breaks_rivers_lines_layer, 'INTERSECT', edge_of_breaks_rivers)
@@ -924,6 +924,29 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             osm_waterways_buffer = arcpy.analysis.Buffer(osm_waterways, opj(sgdb, 'input_waterway_buffer'), buffer_distance_or_field = '40 METERS')#25 METERS')
             stream_modification_area = arcpy.PolygonToRaster_conversion(osm_waterways_buffer, count_field, opj(sgdb, 'stream_mod_area'), cellsize = proc_size)
 
+
+##    ####----------------------------------------------------------------------------
+            # expected void areas - easy to flatten 
+            # test the OSM water polygons to see if they contained water and need to be flattened
+            osm_water = arcpy.Clip_analysis(input_water, buf_1km, opj(sgdb, 'water'))
+            osm_water5K = arcpy.Clip_analysis(input_water, buf_5km, opj(sgdb, 'water5K'))
+
+            no_rivers_polys_draft = arcpy.analysis.Select(osm_water, 'just_water4', "(natural = 'water' OR natural = 'reservoir') and (other_tags NOT LIKE '%river%' OR other_tags IS NULL)")
+##                water_only_polys_draft = arcpy.analysis.Select(osm_water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
+            water_only_polys_draft = arcpy.Buffer_analysis(no_rivers_polys_draft, opj(sgdb, 'water_only_polys_draft'), buffer_distance_or_field = '10 METERS')
+            water_only_ptr = arcpy.PolygonToRaster_conversion(water_only_polys_draft, 'BUFF_DIST', opj(sgdb, 'water_only_raster'), cellsize = proc_size)
+            water_only_is_null = IsNull(water_only_ptr)
+            df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
+            arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
+            water_only_desc = arcpy.da.Describe(water_only_polys_draft)
+            arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
+            # lakes_thin = Thin(breaks_lakes_raster)
+
+            ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
+            only_osm_water = arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
+            osm_water_only_polys = arcpy.Select_analysis(only_osm_water, 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
+
+            # find voids in the first return surface, determine which should be used to reinterpolate
             fr_voids = Con(firstCount0Ws == 0, 1, 0)
 
             # fr_voids_not_water = Con(IsNull(water_only_is_null), 0, fr_voids)
@@ -951,29 +974,6 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             fr_void_thin_BRIDGES_t_f = Con(IsNull(fr_void_thin_BRIDGES), 0, 1)
             fr_void_thin_CONNECTED_t_f = Con(IsNull(fr_void_thin_CONNECTED), 0, 1)
             log.info('connected voids and bridges saved')
-
-
-##    ####----------------------------------------------------------------------------
-            # expected void areas - easy to flatten 
-            # test the OSM water polygons to see if they contained water and need to be flattened
-            osm_water = arcpy.Clip_analysis(input_water, buf_1km, opj(sgdb, 'water'))
-            osm_water5K = arcpy.Clip_analysis(input_water, buf_5km, opj(sgdb, 'water5K'))
-
-            no_rivers_polys_draft = arcpy.analysis.Select(osm_water, 'just_water4', "(natural = 'water' OR natural = 'reservoir') and (other_tags NOT LIKE '%river%' OR other_tags IS NULL)")
-##                water_only_polys_draft = arcpy.analysis.Select(osm_water, 'just_water', "fclass = 'water' OR fclass = 'reservoir'")
-            water_only_polys_draft = arcpy.Buffer_analysis(no_rivers_polys_draft, opj(sgdb, 'water_only_polys_draft'), buffer_distance_or_field = '10 METERS')
-            water_only_ptr = arcpy.PolygonToRaster_conversion(water_only_polys_draft, 'BUFF_DIST', opj(sgdb, 'water_only_raster'), cellsize = proc_size)
-            water_only_is_null = IsNull(water_only_ptr)
-            df.tryAddField(water_only_polys_draft, 'original_area', 'LONG')
-            arcpy.CalculateField_management(water_only_polys_draft, 'original_area', '!shape.area!', 'PYTHON3')
-            water_only_desc = arcpy.da.Describe(water_only_polys_draft)
-            arcpy.management.DeleteIdentical(water_only_polys_draft, "Shape")
-            # lakes_thin = Thin(breaks_lakes_raster)
-
-            ## Now fix initial DEM in large No Data areas not connected to main stem (i.e. lakes, ponds, lagoons)
-            only_osm_water = arcpy.Erase_analysis(water_only_polys_draft, breaks_lakes, 'water_only_no_lakes')
-            osm_water_only_polys = arcpy.Select_analysis(only_osm_water, 'water_only_no_lakes_select', 'Shape_Area > 0.1*original_area')
-
 
 ##    ####----------------------------------------------------------------------------
             # flatten rivers and streams above the main stem to allow flow to the main stem
