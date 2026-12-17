@@ -36,7 +36,15 @@ if not hasattr(sys, 'argv'):
 
 from os.path import join as opj
 
-
+class ArcpyHandler(logging.Handler):
+    def emit(self, record):
+        msg = self.format(record)
+        if record.levelno >= logging.ERROR:
+            arcpy.AddError(msg)
+        elif record.levelno >= logging.WARNING:
+            arcpy.AddWarning(msg)
+        else:
+            arcpy.AddMessage(msg)
 
 class Toolbox(object):
     def __init__(self):
@@ -903,17 +911,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
             fr_void_thin_BRIDGES_t_f = Con(IsNull(fr_void_thin_BRIDGES), 0, 1)
             fr_void_thin_CONNECTED_t_f = Con(IsNull(fr_void_thin_CONNECTED), 0, 1)
-
-            decreases_near_waterways = Con(IsNull(stream_modification_area), 1, decreases_as_0_no_nulls)
-
-            fs_5x5_decreases_min = FocalStatistics(decreases_near_waterways, rect5x5Nbr, 'MINIMUM')
-            decreases_nearby = Con(fs_5x5_decreases_min == 0, 1, 0)
-
-            # thin_recode_area = decreases_nearby & fr_void_thin_CONNECTED
-            # thin_recode_area3 = Con(decreases_nearby, fr_void_thin_CONNECTED)
-
-            recodes = fr_void_thin_CONNECTED_t_f | fr_void_thin_BRIDGES_t_f | fr_connected_voids_thin
-            log.info('recodes saved')
+            log.info('connected voids and bridges saved')
 
 
 ##    ####----------------------------------------------------------------------------
@@ -968,10 +966,21 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             only_decreases = all_differences_in_filter > 0
             only_decreases_extract = ExtractByAttributes(all_differences_in_filter, 'VALUE > 0')
 ##                only_decreases_no_nulls = IsNull(only_decreases_extract)
-            decreases_as_0_no_nulls = IsNull(only_decreases_extract)
+            # decreases_as_0_no_nulls = IsNull(only_decreases_extract)
 ##                only_lower_spots2 = Con(only_decreases_no_nulls, tElevRaster, arMinFileRaster)
             only_lower_spots2 = Con(decreases_as_0_no_nulls, tElevRaster, arMinFileRaster)
             only_lower_spots2.save(opj(sgdb, 'alt_no_low_spots'))
+
+            decreases_near_waterways = Con(IsNull(stream_modification_area), 1, decreases_as_0_no_nulls)
+
+            fs_5x5_decreases_min = FocalStatistics(decreases_near_waterways, rect5x5Nbr, 'MINIMUM')
+            decreases_nearby = Con(fs_5x5_decreases_min == 0, 1, 0)
+
+            # thin_recode_area = decreases_nearby & fr_void_thin_CONNECTED
+            # thin_recode_area3 = Con(decreases_nearby, fr_void_thin_CONNECTED)
+
+            recodes = fr_void_thin_CONNECTED_t_f | fr_void_thin_BRIDGES_t_f | fr_connected_voids_thin
+            log.info('recodes saved')
 
             fs_7x7_min_el = FocalStatistics(only_lower_spots2, rect7x7Nbr, 'MINIMUM')
             thin_min_el = Con(recodes, fs_7x7_min_el)
@@ -1332,8 +1341,12 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
         else:
             log.warning('WARNING - No Return DEM')
 
-    ##except AssertionError:
-
+    except arcpy.ExecuteError:
+        log.error('ArcPy execution error occurred', exc_info=True)
+        for i in range(arcpy.GetMessageCount()):
+            if arcpy.GetSeverity(i) >= 1:
+                log.error("  %s", arcpy.GetMessage(i))
+ 
     except:
         winsound.Beep(500, 1000)
         winsound.Beep(1000, 1000)
@@ -1346,12 +1359,12 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
         # Return python error messages for use in script tool or Python Window
         arcpy.AddError(pymsg)
         # Print Python error messages for use in Python / Python Window
-        print(pymsg + "\n")
+        log.error(pymsg + "\n")
 
         if arcpy.GetMessages(2) not in pymsg:
             msgs = "ArcPy ERRORS:\n" + arcpy.GetMessages(2) + "\n"
             arcpy.AddError(msgs)
-            print(msgs)
+            log.error(msgs)
 
         sys.exit(1)
 
