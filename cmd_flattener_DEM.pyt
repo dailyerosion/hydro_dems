@@ -966,7 +966,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             only_decreases = all_differences_in_filter > 0
             only_decreases_extract = ExtractByAttributes(all_differences_in_filter, 'VALUE > 0')
 ##                only_decreases_no_nulls = IsNull(only_decreases_extract)
-            # decreases_as_0_no_nulls = IsNull(only_decreases_extract)
+            decreases_as_0_no_nulls = IsNull(only_decreases_extract)
 ##                only_lower_spots2 = Con(only_decreases_no_nulls, tElevRaster, arMinFileRaster)
             only_lower_spots2 = Con(decreases_as_0_no_nulls, tElevRaster, arMinFileRaster)
             only_lower_spots2.save(opj(sgdb, 'alt_no_low_spots'))
