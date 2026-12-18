@@ -659,7 +659,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             else:
                 incised_rivers = pitFilledDEM
         else:
-            incised_rivers = pitFilledDEM - Raster(breaks_rivers_thin)
+            incised_rivers = pitFilledDEM
 
         if arcpy.Exists(breaks_lakes_path):
             if int(arcpy.GetCount_management(breaks_lakes_path)[0]) > 0:#arcpy.Exists(breaks_lakes_path):#breaks_lakes is not None:
@@ -1011,6 +1011,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             only_decreases_extract = ExtractByAttributes(all_differences_in_filter, 'VALUE > 0')
 ##                only_decreases_no_nulls = IsNull(only_decreases_extract)
             decreases_as_0_no_nulls = IsNull(only_decreases_extract)
+            decreases_as_1_else_0 = Con(decreases_as_0_no_nulls, 0, 1)
 ##                only_lower_spots2 = Con(only_decreases_no_nulls, tElevRaster, arMinFileRaster)
             only_lower_spots2 = Con(decreases_as_0_no_nulls, incised_rivers, arMinFileRaster)#tElevRaster, arMinFileRaster)
             only_lower_spots2.save(opj(sgdb, 'alt_no_low_spots'))
@@ -1148,7 +1149,6 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             house_threshold = 120
             zs_rg_all_sum_bigger_than_house = Con(zs_rg_all_sum > house_threshold, zs_rg_all_sum)
 ####                zs_rg_bigdif_sum = ZonalStatistics(hag_null_expand_rg, 'Value', only_decreases_recode, 'SUM')
-            decreases_as_1_else_0 = Con(decreases_as_0_no_nulls, 0, 1)
             zs_rg_bigdif_sum = ZonalStatistics(hag_null_expand_rg, 'Value', decreases_as_1_else_0, 'SUM')
             big_neg_dif_fraction = zs_rg_bigdif_sum / zs_rg_all_sum_bigger_than_house
 ##                ar_big_fraction_gt_02 = big_neg_dif_fraction > 0.02
