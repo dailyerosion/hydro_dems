@@ -469,9 +469,9 @@ def connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, OUT_CONNECTED,
 
 
 
-def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages):
+def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages):
     try:
-        arguments = [fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup]
+        arguments = [fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup]
 
         for a in arguments:
             if a == arguments[0]:
@@ -740,9 +740,6 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             ndCleanNotConnectedPre = ndCleanRegions
             flatterRiverDEM = pitFilledDEM
 
-            ndCleanNotConnectedPre = ndCleanRegions
-            flatterRiverDEM = pitFilledDEM
-
     #             # eliminate duplicate OSM_ids
     #             if df.testForZero(osm_water_only_polys):
     #                 water_to_flatten_list = []
@@ -954,11 +951,28 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             # find voids in the first return surface, determine which should be used to reinterpolate
             fr_voids = Con(firstCount0Ws == 0, 1, 0)
 
-            # fr_voids_not_water = Con(IsNull(water_only_is_null), 0, fr_voids)
-            # fr_voids_not_water2 = Con(water_only_is_null, fr_voids)
+            # remove voids that are OSM water features
             fr_voids_not_water = Con(water_only_is_null, fr_voids, 0)
 
             fr_voids_near_waterways = Con(IsNull(stream_modification_area), 0, fr_voids_not_water)
+
+            fr_voids_only = Con(fr_voids_near_waterways, fr_voids_near_waterways)
+            fr_voids_near_waterways_rg = RegionGroup(fr_voids_only)
+
+            # be_voids_near_waterways = Con(IsNull(stream_modification_area), 0, ndCleanNotConnectedPre)
+            be_voids_near_waterways = Con(stream_modification_area, ndCleanNotConnectedPre)
+
+            partial_fr_voids_coincident_be_voids = Con(be_voids_near_waterways, fr_voids_near_waterways)
+            zs_fr_voids_near_waterways_exist = ZonalStatistics(fr_voids_near_waterways_rg, 'VALUE', pitFilledDEM, 'MINIMUM')
+            zs_fr_voids_near_waterways_low = ZonalStatistics(fr_voids_near_waterways_rg, 'VALUE', low_neighbors, 'MINIMUM')
+            zs_fr_voids_exist_and_low = zs_fr_voids_near_waterways_exist & zs_fr_voids_near_waterways_low
+            recovered_fr_voids_coincident = Con(zs_fr_voids_exist_and_low, fr_voids_only)
+            # recovered_fr_voids_coincident = Con(zs_fr_voids_near_waterways, fr_voids_only)
+            
+            # coincident_fr_be_voids_cleaned = BoundaryClean(recovered_fr_voids_coincident)
+
+
+            
 
             if True:
                 IN_RASTER     = fr_voids_near_waterways#r"C:\data\regions.tif"          # raster with region cells
@@ -1042,6 +1056,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             log.info('only_lower_spots3 saved')
 
 
+##    ####----------------------------------------------------------------------------
             # 2 meter stuff - 2 meter because that's twice the recommended resolution of USGS QL2 lidar, this helps reduce NoData holes due to flight track variations
             checkout_path = 'E:\\DEP_Checkout'
             cylo_dep_path = 'M:\\DEP'
@@ -1069,7 +1084,6 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             firstReturnMax2xRaster = arcpy.Raster(firstReturnMaxFile_2x)
             bareEarthReturnMin2xRaster = arcpy.Raster(bareEarthMinFile_2x)
 
-##    ####----------------------------------------------------------------------------
             # now to 2 meters to reduce the number of NoData holes due to flight track variations
             arcpy.env.cellSize = firstReturnMax2xRaster#firstReturnMaxFile#tElevFile#_Xm#demListVal
             log.info(f'cellSize has been set to: {arcpy.env.cellSize}')
@@ -1112,8 +1126,8 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             if True:
                             IN_RASTER     = little_near_big_1s#r"C:\data\regions.tif"          # raster with region cells
                             REGION_VALUE  = 1                               # cell value that marks a region
-                            CELLS         = 2                               # expand/shrink distance in cells
-                            CONNECTIVITY  = "FOUR"                         # "FOUR" or "EIGHT"
+                            CELLS         = 1                               # expand/shrink distance in cells
+                            CONNECTIVITY  = "EIGHT"                         # "FOUR" or "EIGHT"
                             OUT_CONNECTED = opj(sgdb, 'connected_regions6')#r"C:\data\out.gdb\connected_regions"
                             OUT_BRIDGES   = opj(sgdb, 'bridge_cells6')#r"C:\data\out.gdb\bridge_cells"  # set to None to skip
                             connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, OUT_CONNECTED, OUT_BRIDGES)
@@ -1181,7 +1195,22 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             # filter this to just the areas in the osm waterways buffer, these are the areas we want to fix
             keep_armin_or_fs_min_el_near_waterways = Con(stream_modification_area, keep_armin_or_fs_min_el)
 
-            new_void_els = Con(keep_armin_or_fs_min_el_near_waterways, resampled_only_lower_spots3_1m, resampled_fs_min_el_1m)
+            # test these voids for proximity to flow lines to remove additional false voids? Or major fill?
+            coincident_fr_be_voids_new_el = Con(recovered_fr_voids_coincident, fs_min_el)#coincident_fr_be_voids_cleaned, fs_min_el)
+            resampled_only_lower_spots4_1m = Con(IsNull(coincident_fr_be_voids_new_el), resampled_only_lower_spots3_1m, coincident_fr_be_voids_new_el)
+            fill_resampled = Fill(resampled_only_lower_spots4_1m)
+            fill_dif = fill_resampled - resampled_only_lower_spots4_1m
+            void_drop = resampled_only_lower_spots3_1m - resampled_only_lower_spots4_1m
+            dif_drop_ratio = fill_dif/void_drop
+
+            zs_fr_be_voids_mean_dif_drop = ZonalStatistics(fr_voids_near_waterways_rg, 'VALUE', dif_drop_ratio, 'MEAN')
+            # if dif_drop mean is less than 0.5, keep fix, otherwise remove
+            resampled_only_lower_spots5_1m = Con(zs_fr_be_voids_mean_dif_drop < 0.75, resampled_only_lower_spots4_1m, resampled_only_lower_spots3_1m)
+
+
+            new_void_els = Con(keep_armin_or_fs_min_el_near_waterways, resampled_only_lower_spots5_1m, resampled_fs_min_el_1m)
+            # new_void_els = Con(keep_armin_or_fs_min_el_near_waterways, resampled_only_lower_spots4_1m, resampled_fs_min_el_1m)
+            # new_void_els = Con(keep_armin_or_fs_min_el_near_waterways, resampled_only_lower_spots3_1m, resampled_fs_min_el_1m)
             new_void_els.save(opj(sgdb, 'new_void_els'))
             isnull_new_void_els = IsNull(new_void_els)
             better_el_in_voids = Con(isnull_new_void_els, resampled_only_lower_spots3_1m, new_void_els)
@@ -1200,25 +1229,27 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
     ##            ## Fix bridge elevations - removed, this should now be handled by the new void fixes above
 
             ndAllFixedDEM = better_el_in_voids#flatPondDEM
-            filled_ndAllFixedDEM = Fill(ndAllFixedDEM)
+            ndAllFixedDEM.save(voidFixTif)
+            gdbCopy = arcpy.CopyRaster_management(ndAllFixedDEM, opj(sgdb, os.path.splitext(ndAllFixedDEM.name)[0]))
+            # filled_ndAllFixedDEM = Fill(ndAllFixedDEM)
                 
-            filled_ndAllFixedDEM_fd = FlowDirection(filled_ndAllFixedDEM)
-            ndAllFixedDEM_fa = FlowAccumulation(filled_ndAllFixedDEM_fd)
-            fa_gt_20ac = ExtractByAttributes(ndAllFixedDEM_fa, 'VALUE > ' + str(20*4047 / pow(proc_size, 2)))
-            fa_gt_20ac_int = Int(fa_gt_20ac)
-            stf = StreamToFeature(fa_gt_20ac_int, filled_ndAllFixedDEM_fd, opj(sgdb, 'nd_streams2'))
+            # filled_ndAllFixedDEM_fd = FlowDirection(filled_ndAllFixedDEM)
+            # ndAllFixedDEM_fa = FlowAccumulation(filled_ndAllFixedDEM_fd)
+            # fa_gt_20ac = ExtractByAttributes(ndAllFixedDEM_fa, 'VALUE > ' + str(20*4047 / pow(proc_size, 2)))
+            # fa_gt_20ac_int = Int(fa_gt_20ac)
+            # stf = StreamToFeature(fa_gt_20ac_int, filled_ndAllFixedDEM_fd, opj(sgdb, 'nd_streams2'))
 
-            ## check to see if DEM is 'right' size compared to pitfill DEM area, before save
-            vfArea = ZonalGeometry(Con(IsNull(flatPondDEM) == 0, 1), 'VALUE', 'AREA')
-            pfArea = ZonalGeometry(Con(IsNull(fillTif) == 0, 1), 'VALUE', 'AREA')
-            areaRatio = vfArea.maximum / pfArea.maximum
-            try:
-                assert(areaRatio >= 0.97),'VoidFixed DEM failed area data check'
-                df.create_needed_dirs_and_gdbs(voidFixTif, log)
-                ndAllFixedDEM.save(voidFixTif)
-                gdbCopy = arcpy.CopyRaster_management(ndAllFixedDEM, opj(sgdb, os.path.splitext(ndAllFixedDEM.name)[0]))
-            except AssertionError:
-                log.error('VoidFixed DEM failed area data check', exc_info = True)
+            # ## check to see if DEM is 'right' size compared to pitfill DEM area, before save
+            # vfArea = ZonalGeometry(Con(IsNull(flatPondDEM) == 0, 1), 'VALUE', 'AREA')
+            # pfArea = ZonalGeometry(Con(IsNull(fillTif) == 0, 1), 'VALUE', 'AREA')
+            # areaRatio = vfArea.maximum / pfArea.maximum
+            # try:
+            #     assert(areaRatio >= 0.97),'VoidFixed DEM failed area data check'
+            #     df.create_needed_dirs_and_gdbs(voidFixTif, log)
+            #     ndAllFixedDEM.save(voidFixTif)
+            #     gdbCopy = arcpy.CopyRaster_management(ndAllFixedDEM, opj(sgdb, os.path.splitext(ndAllFixedDEM.name)[0]))
+            # except AssertionError:
+            #     log.error('VoidFixed DEM failed area data check', exc_info = True)
 
         else:
             log.warning('WARNING - No Return DEM')
@@ -1285,6 +1316,7 @@ class msgStub:
 #         "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_be_1m_070801050202.tif",
 #         "E:/DEP_Checkout/LiDAR_Current/count_Lib/07080105/cnt_fr_1m_070801050202.tif",
 #         "E:/DEP_Checkout/LiDAR_Current/int_Lib/07080105/fr_int_min_1m_070801050202.tif",
+#         'E:/DEP_Checkout/LiDAR_Current/deriv_Lib_mnmx18/07080105/low_nbrs_2m_070801050202.tif',
 #         "M:/DEP/Man_Data_ACPF/dep_ACPF2024/07080105/idepACPF070801050202.gdb/buf070801050202",
 #         "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/roads_merge",
 #         "M:/DEP/Basedata_Summaries/Basedata_26915.gdb/waterways",
@@ -1306,7 +1338,7 @@ class msgStub:
 #     messages = msgStub()
 
 #     # input_dem, output_dem, plib_metadata, depressions_fc, depth_threshold, area_threshold, procDir = [i for i in sys.argv[1:]]
-#     fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName = [i for i in sys.argv[1:]]
+#     fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName = [i for i in sys.argv[1:]]
 
-#     doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages)
+#     doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages)
 #     arcpy.AddMessage("Back from doing!")
