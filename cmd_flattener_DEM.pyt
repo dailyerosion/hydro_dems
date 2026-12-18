@@ -1112,7 +1112,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             if True:
                             IN_RASTER     = little_near_big_1s#r"C:\data\regions.tif"          # raster with region cells
                             REGION_VALUE  = 1                               # cell value that marks a region
-                            CELLS         = 3                               # expand/shrink distance in cells
+                            CELLS         = 2                               # expand/shrink distance in cells
                             CONNECTIVITY  = "FOUR"                         # "FOUR" or "EIGHT"
                             OUT_CONNECTED = opj(sgdb, 'connected_regions6')#r"C:\data\out.gdb\connected_regions"
                             OUT_BRIDGES   = opj(sgdb, 'bridge_cells6')#r"C:\data\out.gdb\bridge_cells"  # set to None to skip
