@@ -469,9 +469,9 @@ def connect_regions(IN_RASTER, REGION_VALUE, CELLS, CONNECTIVITY, OUT_CONNECTED,
 
 
 
-def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages):
+def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors_range_gt1pt0, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages):
     try:
-        arguments = [fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup]
+        arguments = [fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors_range_gt1pt0, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup]
 
         for a in arguments:
             if a == arguments[0]:
@@ -734,7 +734,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
                 arcpy.CopyRaster_management(ndCleanRegions, bigNoDataAreas)
                 
-                rDepth, MaxDepth, fillPrevLvl = df.findMaxDepth(pitFilledDEM)
+                # rDepth, MaxDepth, fillPrevLvl = df.findMaxDepth(pddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddditFilledDEM)
 
 
             ndCleanNotConnectedPre = ndCleanRegions
@@ -1135,7 +1135,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
             out_connected_rg = RegionGroup(OUT_CONNECTED, 'EIGHT')
 
             demListVal = str(int(proc_size*2))
-            low_neighbors_range_gt1pt0 = fillTif.replace(checkout_path, cylo_dep_path).replace('elev_TLib_mnmx18', 'deriv_Lib_mnmx18').replace(os.path.basename(fillTif), 'low_nbrs_' + demListVal + 'm_' + huc12 + '.tif')
+            # low_neighbors_range_gt1pt0 = fillTif.replace(checkout_path, cylo_dep_path).replace('elev_TLib_mnmx18', 'deriv_Lib_mnmx18').replace(os.path.basename(fillTif), 'low_nbrs_' + demListVal + 'm_' + huc12 + '.tif')
             tElevFile_XmPre = fillTif.replace('1m', '2m')
             tElevFile_Xm = tElevFile_XmPre.replace(checkout_path.replace(os.sep, os.altsep),cylo_dep_path.replace(os.sep, os.altsep))
 
@@ -1338,7 +1338,7 @@ class msgStub:
 #     messages = msgStub()
 
 #     # input_dem, output_dem, plib_metadata, depressions_fc, depth_threshold, area_threshold, procDir = [i for i in sys.argv[1:]]
-#     fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName = [i for i in sys.argv[1:]]
+#     fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors_range_gt1pt0, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName = [i for i in sys.argv[1:]]
 
-#     doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages)
+#     doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile, cntBeTif, cnt1rTif, int1rMaxFile, low_neighbors_range_gt1pt0, buf_bnd, roadsFc, input_waterway, input_water, breaks_lakes, breaks_rivers, voidProc, voidFixTif, bigNoDataAreas, mediumNoDataAreas, parentLogName, cleanup, messages)
 #     arcpy.AddMessage("Back from doing!")
