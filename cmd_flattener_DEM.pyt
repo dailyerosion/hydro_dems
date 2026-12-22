@@ -964,7 +964,7 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
 
             partial_fr_voids_coincident_be_voids = Con(be_voids_near_waterways, fr_voids_near_waterways)
             zs_fr_voids_near_waterways_exist = ZonalStatistics(fr_voids_near_waterways_rg, 'VALUE', pitFilledDEM, 'MINIMUM')
-            zs_fr_voids_near_waterways_low = ZonalStatistics(fr_voids_near_waterways_rg, 'VALUE', low_neighbors, 'MINIMUM')
+            zs_fr_voids_near_waterways_low = ZonalStatistics(fr_voids_near_waterways_rg, 'VALUE', low_neighbors_range_gt1pt0, 'MINIMUM')
             zs_fr_voids_exist_and_low = zs_fr_voids_near_waterways_exist & zs_fr_voids_near_waterways_low
             recovered_fr_voids_coincident = Con(zs_fr_voids_exist_and_low, fr_voids_only)
             # recovered_fr_voids_coincident = Con(zs_fr_voids_near_waterways, fr_voids_only)
