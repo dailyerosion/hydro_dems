@@ -1228,7 +1228,8 @@ def doFlattener(fillTif, bareEarthMinFile, allReturnMinFile, firstReturnMaxFile,
     ##    ####----------------------------------------------------------------------------
     ##            ## Fix bridge elevations - removed, this should now be handled by the new void fixes above
 
-            ndAllFixedDEM = better_el_in_voids#flatPondDEM
+            ndAllFixedDEM = better_el_in_voids#flatPondDEM\
+            df.create_needed_dirs_and_gdbs(voidFixTif, log)
             ndAllFixedDEM.save(voidFixTif)
             gdbCopy = arcpy.CopyRaster_management(ndAllFixedDEM, opj(sgdb, os.path.splitext(ndAllFixedDEM.name)[0]))
             # filled_ndAllFixedDEM = Fill(ndAllFixedDEM)
